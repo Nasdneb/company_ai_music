@@ -2,6 +2,7 @@ import logging
 import time
 import base64
 import re
+import random
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -19,6 +20,54 @@ from webdriver_manager.chrome import ChromeDriverManager
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
+
+
+# Proxy-Konfiguration
+def get_proxy():
+    username = "brd-customer-hl_77b8b326-zone-residential_proxy1-country-de"
+    password = "nmd20688au6x"
+    port = 22225
+    session_id = random.random()
+    proxy_url = (
+        f"http://{username}-session-{session_id}:{password}@brd.superproxy.io:{port}"
+    )
+    return proxy_url
+
+
+# WebDriver-Konfiguration mit Proxy
+def initialize_driver(useProxy=False):
+    options = Options()
+    options.add_argument("--headless")  # Headless-Modus aktivieren
+    options.add_argument("--disable-gpu")  # Für Headless-Modus erforderlich
+    options.add_argument("--window-size=1920,1080")  # Fenstergröße im Headless-Modus
+    options.add_argument("--disable-extensions")  # Erweiterungen deaktivieren
+    options.add_argument("--no-sandbox")  # Sandbox deaktivieren
+    options.add_argument("--disable-dev-shm-usage")  # /dev/shm nicht verwenden
+    options.add_argument(
+        f"user-agent={get_random_user_agent()}"
+    )  # Zufälliger User-Agent
+
+    # Proxy-Einstellungen
+    proxy_url = get_proxy()
+    if useProxy:
+        options.add_argument(f"--proxy-server={proxy_url}")
+
+    # WebDriver-Initialisierung
+    webdriver_service = Service(ChromeDriverManager().install())
+    driver = webdriver.Chrome(service=webdriver_service, options=options)
+    return driver
+
+
+# Zufälliger User-Agent (wie zuvor definiert)
+def get_random_user_agent():
+    user_agents = [
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/85.0.4183.121 Safari/537.36",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_6) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/14.0.3 Safari/605.1.15",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:82.0) Gecko/20100101 Firefox/82.0",
+        # Weitere User-Agent-Strings hinzufügen
+    ]
+    return random.choice(user_agents)
+
 
 # Branchenliste
 INDUSTRIES = [
@@ -45,24 +94,7 @@ INDUSTRIES = [
     "Finanzberatung",
 ]
 
-# WebDriver-Konfiguration
-options = Options()
-options.add_argument("--headless")  # Headless-Modus aktivieren
-options.add_argument("--disable-gpu")  # Für Headless-Modus erforderlich
-options.add_argument("--window-size=1920,1080")  # Fenstergröße im Headless-Modus
-options.add_argument("--disable-extensions")  # Erweiterungen deaktivieren
-options.add_argument("--no-sandbox")  # Sandbox deaktivieren
-options.add_argument("--disable-dev-shm-usage")  # /dev/shm nicht verwenden
-options.add_argument(
-    "user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/85.0.4183.121 Safari/537.36"
-)
-webdriver_service = Service(ChromeDriverManager().install())
-
 WAIT_TIMEOUT = 20  # Timeout für WebDriverWait in Sekunden
-
-
-def initialize_driver():
-    return webdriver.Chrome(service=webdriver_service, options=options)
 
 
 def close_cookie_banner(driver):
@@ -293,7 +325,7 @@ def print_company_details(company_title, email, industry):
 
 
 def scrape_all_industries():
-    driver = initialize_driver()
+    driver = initialize_driver(True)
     for industry in INDUSTRIES:
         if search_industry(driver, industry):
             scrape_company_details(driver, industry)
