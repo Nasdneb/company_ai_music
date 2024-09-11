@@ -25,7 +25,7 @@ logging.basicConfig(
 
 
 # WebDriver-Konfiguration mit Proxy
-def initialize_driver():
+def initialize_driver(useProxy=False):
 
     username = "spvl9pit6c"
     password = "mPmj3S1u7c2qSGa~bb"
@@ -36,8 +36,14 @@ def initialize_driver():
 
     proxies_extension = proxies(username, password, endpoint, port)
 
-    chrome_options.add_extension(proxies_extension)
+    if useProxy:
+        chrome_options.add_extension(proxies_extension)
+
     chrome_options.add_argument("--headless=new")
+    # Füge die Parameter hinzu, um Optimierungs-Downloads zu deaktivieren
+    chrome_options.add_argument(
+        "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints"
+    )
 
     chrome = webdriver.Chrome(
         service=Service(ChromeDriverManager().install()), options=chrome_options
