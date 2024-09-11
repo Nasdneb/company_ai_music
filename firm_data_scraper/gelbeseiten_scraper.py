@@ -105,10 +105,10 @@ def close_cookie_banner(driver):
         )
 
 
-def extract_new_company_urls(driver, visited_urls, last_entry_count):
+def extract_new_company_urls(driverWithProxy, visited_urls, last_entry_count):
     try:
         # Warte darauf, dass neue Einträge hinzugefügt werden
-        WebDriverWait(driver, 10).until(
+        WebDriverWait(driverWithProxy, 10).until(
             EC.presence_of_element_located(
                 (
                     By.CSS_SELECTOR,
@@ -118,7 +118,7 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
         )
 
         # Hole nur die neuen Einträge
-        new_entries = driver.find_elements(
+        new_entries = driverWithProxy.find_elements(
             By.CSS_SELECTOR, f"article.mod-Treffer:nth-child(n+{last_entry_count + 1})"
         )
         logging.info(f"Anzahl neuer Treffer-Elemente: {len(new_entries)}")
@@ -159,12 +159,12 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
         return [], last_entry_count
 
 
-def load_more_entries(driver):
+def load_more_entries(driverWithProxy):
     try:
-        load_more_button = WebDriverWait(driver, WAIT_TIMEOUT).until(
+        load_more_button = WebDriverWait(driverWithProxy, WAIT_TIMEOUT).until(
             EC.element_to_be_clickable((By.CSS_SELECTOR, "#mod-LoadMore--button"))
         )
-        driver.execute_script("arguments[0].click();", load_more_button)
+        driverWithProxy.execute_script("arguments[0].click();", load_more_button)
         time.sleep(2)  # Kurze Wartezeit nach dem Klick
         logging.info("Mehr Einträge geladen.")
         return True
@@ -175,29 +175,33 @@ def load_more_entries(driver):
         return False
 
 
-def scrape_company_details(driver, industry):
+def scrape_company_details(driverWithoutProxy, driverWithProxy, industry):
     visited_urls = set()  # Set zum Speichern der bereits besuchten URLs
     last_entry_count = 0  # Anzahl der bisher verarbeiteten Einträge
 
-    driver.get(f"https://www.gelbeseiten.de/suche/{industry}")
+    driverWithProxy.get(f"https://www.gelbeseiten.de/suche/{industry}")
     logging.info(f"Branche: https://www.gelbeseiten.de/suche/{industry}")
 
     while True:
         time.sleep(1)  # Kurze Wartezeit, um sicherzustellen, dass die Seite geladen ist
         # Extrahiere nur neue URLs und Titel der Firmeneinträge
         new_company_urls, last_entry_count = extract_new_company_urls(
-            driver, visited_urls, last_entry_count
+            driverWithProxy, visited_urls, last_entry_count
         )
 
+        visit_pages_and_find_emails(driverWithoutProxy, new_company_urls, industry)
+
         # Überspringe das E-Mail-Scraping und drücke direkt "Mehr anzeigen"
-        if not load_more_entries(driver):
+        if not load_more_entries(driverWithProxy):
             break
 
 
 # Die folgenden Funktionen bleiben im Code, werden aber momentan nicht aufgerufen.
-def visit_pages_and_find_emails(driver, urls, industry):
+def visit_pages_and_find_emails(driverWithoutProxy, urls, industry):
     for url, company_title in urls:
-        if not visit_page_and_find_email(driver, url, industry, company_title):
+        if not visit_page_and_find_email(
+            driverWithoutProxy, url, industry, company_title
+        ):
             logging.info(f"Maximale Versuchsanzahl erreicht. Überspringe: {url}")
 
 
@@ -264,17 +268,23 @@ def visit_page_and_find_email(driver, url, industry, company_title):
 
 
 def find_email_on_page(driver):
-    # Suche nach E-Mail-Adressen auf der aktuellen Seite
+    # Hole den gesamten Seitenquelltext
     page_source = driver.page_source
-    # Suche nach regulären E-Mails und alternativen Schreibweisen
-    EMAIL_REGEX = r"[a-zA-Z0-9._%+-]+(@|\(at\)|\[at\]| at )[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
+    # Verbessertes E-Mail-Muster mit alternativen Schreibweisen
+    EMAIL_REGEX = (
+        r"[a-zA-Z0-9._%+-]+(?:@|\(at\)|\[at\]|\s+at\s+)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
+    )
+    # Suche nach E-Mail-Adressen im Seitenquelltext
     emails = re.findall(EMAIL_REGEX, page_source, re.IGNORECASE)
-    # Bereinige und validiere die E-Mails, die durch alternative Schreibweisen gefunden wurden
+    # Bereinige die gefundenen E-Mails
     cleaned_emails = [
         clean_email(email) for email in emails if "@" in clean_email(email)
     ]
-    if cleaned_emails:
-        return cleaned_emails[0]  # Nimm die erste gefundene E-Mail-Adresse
+    # Filtere leere oder unvollständige E-Mail-Adressen heraus
+    valid_emails = [email for email in cleaned_emails if validate_email(email)]
+
+    if valid_emails:
+        return valid_emails[0]  # Gibt die erste gefundene valide E-Mail-Adresse zurück
     return None
 
 
@@ -282,10 +292,18 @@ def clean_email(email):
     # Bereinige alternative Schreibweisen von E-Mails
     email = re.sub(r"\s*\(at\)\s*", "@", email, flags=re.IGNORECASE)
     email = re.sub(r"\s*\[at\]\s*", "@", email, flags=re.IGNORECASE)
-    email = re.sub(r"\s*\|\s*at\s*\|\s*", "@", email, flags=re.IGNORECASE)
+    email = re.sub(r"\s+at\s+", "@", email, flags=re.IGNORECASE)
     email = re.sub(r"\s*\(dot\)\s*", ".", email, flags=re.IGNORECASE)
     email = re.sub(r"\s*\[dot\]\s*", ".", email, flags=re.IGNORECASE)
+    email = re.sub(r"\s+dot\s+", ".", email, flags=re.IGNORECASE)
+    email = email.strip()  # Entferne führende und nachfolgende Leerzeichen
     return email
+
+
+def validate_email(email):
+    # Validiere die E-Mail-Adresse mit einem strikteren Muster
+    VALID_EMAIL_REGEX = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
+    return re.match(VALID_EMAIL_REGEX, email) is not None
 
 
 def print_company_details(company_title, email, industry):
@@ -296,11 +314,19 @@ def print_company_details(company_title, email, industry):
 
 
 def scrape_all_industries():
-    driver = initialize_driver()
-    for industry in INDUSTRIES:
-        scrape_company_details(driver, industry)
 
-    driver.quit()
+    # Initialisiere den Proxy-Driver für das Scraping der URLs
+    driver_with_proxy = initialize_driver(useProxy=True)
+    # Initialisiere den Driver ohne Proxy für das Besuchen der Webseiten
+    driver_without_proxy = initialize_driver(useProxy=False)
+
+    testvar = 0
+    for industry in INDUSTRIES:
+        scrape_company_details(driver_without_proxy, driver_with_proxy, industry)
+
+    logging.info("all genres finished. terminating")
+    driver_with_proxy.quit()
+    driver_without_proxy.quit()
 
 
 if __name__ == "__main__":
