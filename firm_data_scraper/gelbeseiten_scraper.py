@@ -2,6 +2,7 @@ import logging
 import time
 import base64
 import re
+import os
 import random
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -15,6 +16,7 @@ from selenium.common.exceptions import (
     WebDriverException,
 )
 from webdriver_manager.chrome import ChromeDriverManager
+from extension import proxies
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -22,40 +24,26 @@ logging.basicConfig(
 )
 
 
-# Proxy-Konfiguration
-def get_proxy():
-    username = "brd-customer-hl_77b8b326-zone-residential_proxy1-country-de"
-    password = "nmd20688au6x"
-    port = 22225
-    session_id = random.random()
-    proxy_url = (
-        f"http://{username}-session-{session_id}:{password}@brd.superproxy.io:{port}"
-    )
-    return proxy_url
-
-
 # WebDriver-Konfiguration mit Proxy
-def initialize_driver(useProxy=False):
-    options = Options()
-    options.add_argument("--headless")  # Headless-Modus aktivieren
-    options.add_argument("--disable-gpu")  # Für Headless-Modus erforderlich
-    options.add_argument("--window-size=1920,1080")  # Fenstergröße im Headless-Modus
-    options.add_argument("--disable-extensions")  # Erweiterungen deaktivieren
-    options.add_argument("--no-sandbox")  # Sandbox deaktivieren
-    options.add_argument("--disable-dev-shm-usage")  # /dev/shm nicht verwenden
-    options.add_argument(
-        f"user-agent={get_random_user_agent()}"
-    )  # Zufälliger User-Agent
+def initialize_driver():
 
-    # Proxy-Einstellungen
-    proxy_url = get_proxy()
-    if useProxy:
-        options.add_argument(f"--proxy-server={proxy_url}")
+    username = "spvl9pit6c"
+    password = "mPmj3S1u7c2qSGa~bb"
+    endpoint = "de.smartproxy.com"
+    port = "20000"
 
-    # WebDriver-Initialisierung
-    webdriver_service = Service(ChromeDriverManager().install())
-    driver = webdriver.Chrome(service=webdriver_service, options=options)
-    return driver
+    chrome_options = webdriver.ChromeOptions()
+
+    proxies_extension = proxies(username, password, endpoint, port)
+
+    chrome_options.add_extension(proxies_extension)
+    chrome_options.add_argument("--headless=new")
+
+    chrome = webdriver.Chrome(
+        service=Service(ChromeDriverManager().install()), options=chrome_options
+    )
+
+    return chrome
 
 
 # Zufälliger User-Agent (wie zuvor definiert)
@@ -109,32 +97,6 @@ def close_cookie_banner(driver):
         logging.info(
             "Kein Cookie-Banner gefunden oder Fehler beim Schließen des Banners."
         )
-
-
-def search_industry(driver, industry):
-    driver.get("https://www.gelbeseiten.de/")
-    logging.info(f"Webseite geladen: https://www.gelbeseiten.de/")
-
-    # Schließe das Cookie-Banner, falls vorhanden
-    close_cookie_banner(driver)
-
-    try:
-        # Sucheingabe setzen und Suche starten
-        search_field = driver.find_element(By.CSS_SELECTOR, "#what_search")
-        search_field.clear()
-        search_field.send_keys(industry)
-
-        search_button = driver.find_element(By.CSS_SELECTOR, "button.gc-btn")
-
-        # Klick per JavaScript ausführen, um Interceptions zu vermeiden
-        driver.execute_script("arguments[0].click();", search_button)
-        logging.info(f"Suche gestartet für Branche: {industry}")
-
-    except Exception as e:
-        logging.error(f"Fehler beim Ausführen der Suche: {str(e)}")
-        driver.quit()
-        return False
-    return True
 
 
 def extract_new_company_urls(driver, visited_urls, last_entry_count):
@@ -210,6 +172,9 @@ def load_more_entries(driver):
 def scrape_company_details(driver, industry):
     visited_urls = set()  # Set zum Speichern der bereits besuchten URLs
     last_entry_count = 0  # Anzahl der bisher verarbeiteten Einträge
+
+    driver.get(f"https://www.gelbeseiten.de/suche/{industry}")
+    logging.info(f"Branche: https://www.gelbeseiten.de/suche/{industry}")
 
     while True:
         time.sleep(1)  # Kurze Wartezeit, um sicherzustellen, dass die Seite geladen ist
@@ -325,13 +290,9 @@ def print_company_details(company_title, email, industry):
 
 
 def scrape_all_industries():
-    driver = initialize_driver(True)
+    driver = initialize_driver()
     for industry in INDUSTRIES:
-        if search_industry(driver, industry):
-            scrape_company_details(driver, industry)
-        else:
-            logging.error(f"Suche fehlgeschlagen für Branche: {industry}")
-            break
+        scrape_company_details(driver, industry)
 
     driver.quit()
 
