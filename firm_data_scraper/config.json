@@ -1,4 +1,5 @@
 {
+    "debug": true,
     "dynamodb_table_name": "company_info",
     "max_threads": 5,
     "wait_timeout": 10,

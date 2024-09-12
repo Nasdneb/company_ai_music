@@ -17,6 +17,8 @@ import threading
 import boto3
 import json
 import hashlib
+import multiprocessing
+from functools import partial
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -39,6 +41,7 @@ WAIT_TIMEOUT = config["wait_timeout"]
 INDUSTRIES = config["industries"]
 UNWANTED_EMAIL_KEYWORDS = config["unwanted_email_keywords"]
 PROXY_CONFIG = config["proxy_config"]
+DEBUG = config.get("debug", False)
 
 
 def initialize_driver(use_proxy=False):
@@ -217,18 +220,19 @@ def check_and_store_email(email, company_title, industry, url):
         if "Item" in response:
             logging.info(f"Firma bereits vorhanden: {company_title}")
         else:
-            # Speichere die neue Firma
-            table.put_item(
-                Item={
-                    "company_id": company_id,
-                    "email": email,
-                    "company_title": company_title,
-                    "industry": industry,
-                    "timestamp": int(time.time()),
-                    "url": url,
-                }
-            )
-            logging.info(f"E-Mail gespeichert: {email}")
+            if not DEBUG:
+                # Speichere die neue Firma
+                table.put_item(
+                    Item={
+                        "company_id": company_id,
+                        "email": email,
+                        "company_title": company_title,
+                        "industry": industry,
+                        "timestamp": int(time.time()),
+                        "url": url,
+                    }
+                )
+            logging.info(f"Firma gespeichert: {company_title}")
     except Exception as e:
         logging.error(f"Fehler beim Speichern der E-Mail in DynamoDB: {str(e)}")
 
@@ -274,12 +278,24 @@ def scrape_industry(industry):
         driver.quit()
 
 
-def scrape_all_industries():
-    for industry in INDUSTRIES:
-        logging.info(f"Beginne mit dem Scrapen der Branche: {industry}")
-        scrape_industry(industry)
-        logging.info(f"Scraping für Branche {industry} abgeschlossen.")
+def process_industry(industry):
+    logging.info(f"Starting to scrape industry: {industry}")
+    scrape_industry(industry)
+    logging.info(f"Finished scraping industry: {industry}")
+
+
+def main():
+    cpu_count = multiprocessing.cpu_count()
+    logging.info(f"Number of CPU cores: {cpu_count}")
+
+    # Create a pool with the number of available cores
+    with multiprocessing.Pool(processes=cpu_count) as pool:
+        # Use partial to create a function with fixed argument
+        scrape_func = partial(process_industry)
+
+        # Map the scrape_func to all industries
+        pool.map(scrape_func, INDUSTRIES)
 
 
 if __name__ == "__main__":
-    scrape_all_industries()
+    main()
