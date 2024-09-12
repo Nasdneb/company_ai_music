@@ -138,12 +138,14 @@ def initialize_driver(use_proxy=False):
             PROXY_CONFIG["endpoint"],
             PROXY_CONFIG["port"],
         )
-        if proxies_extension and os.path.exists(proxies_extension):
-            chrome_options.add_extension(proxies_extension)
-        else:
-            logging.error(
-                "Proxy-Erweiterung konnte nicht geladen werden. Überprüfen Sie die Proxy-Konfiguration."
-            )
+    if proxies_extension and os.path.exists(proxies_extension):
+        logging.info(f"Lade Proxy-Erweiterung: {proxies_extension}")
+        chrome_options.add_extension(proxies_extension)
+    else:
+        logging.error(
+            "Proxy-Erweiterung konnte nicht geladen werden. Überprüfen Sie die Proxy-Konfiguration."
+        )
+
     chrome_options.add_argument("--headless=new")
     chrome_options.add_argument("--disable-gpu")
     chrome_options.add_argument("--no-sandbox")
