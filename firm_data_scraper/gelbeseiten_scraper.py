@@ -4,6 +4,7 @@ import base64
 import re
 import os
 import random
+import requests
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -42,6 +43,28 @@ INDUSTRIES = config["industries"]
 UNWANTED_EMAIL_KEYWORDS = config["unwanted_email_keywords"]
 PROXY_CONFIG = config["proxy_config"]
 DEBUG = config.get("debug", False)
+
+
+def get_instance_id():
+    try:
+        response = requests.get(
+            "http://169.254.169.254/latest/meta-data/instance-id", timeout=2
+        )
+        return response.text
+    except requests.RequestException:
+        logging.error(
+            "Fehler beim Abrufen der Instanz-ID. Läuft das Skript auf einer EC2-Instanz?"
+        )
+        return None
+
+
+def stop_ec2_instance():
+    instance_id = get_instance_id()
+    if not instance_id:
+        logging.warning(
+            "Keine EC2-Instanz-ID gefunden. Die Instanz wird nicht gestoppt."
+        )
+        return
 
 
 def initialize_driver(use_proxy=False):
@@ -288,13 +311,16 @@ def main():
     cpu_count = multiprocessing.cpu_count()
     logging.info(f"Number of CPU cores: {cpu_count}")
 
-    # Create a pool with the number of available cores
-    with multiprocessing.Pool(processes=cpu_count) as pool:
-        # Use partial to create a function with fixed argument
-        scrape_func = partial(process_industry)
-
-        # Map the scrape_func to all industries
-        pool.map(scrape_func, INDUSTRIES)
+    try:
+        # Normaler Multiprocessing-Modus
+        with multiprocessing.Pool(processes=cpu_count) as pool:
+            pool.map(process_industry, INDUSTRIES)
+    except Exception as e:
+        logging.error(f"Fehler während des Scrapings: {e}")
+    finally:
+        logging.info("Scraping-Prozess abgeschlossen.")
+        if not DEBUG:
+            stop_ec2_instance()
 
 
 if __name__ == "__main__":
