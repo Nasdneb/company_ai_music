@@ -21,11 +21,26 @@ import hashlib
 import multiprocessing
 from functools import partial
 from models.customer_info import CustomerInfo
+from threading import Lock
+import unicodedata
 
 # Logging-Konfiguration
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
+
+
+def normalize_industry_name(industry):
+    # Entferne problematische Zeichen und normalisiere die Darstellung
+    normalized = (
+        unicodedata.normalize("NFKD", industry)
+        .encode("ascii", "ignore")
+        .decode("utf-8")
+    )
+    return normalized.replace(
+        " ", "_"
+    )  # Optional: Leerzeichen durch Unterstriche ersetzen
+
 
 # Pfad zur Konfigurationsdatei
 config_path = os.path.join("firm_data_scraper", "config.json")
@@ -45,6 +60,13 @@ UNWANTED_EMAIL_KEYWORDS = config["unwanted_email_keywords"]
 PROXY_CONFIG = config["proxy_config"]
 DEBUG = config.get("debug", False)
 EXCLUDED_FRANCHISES = config["excluded_franchises"]
+
+# Basisverzeichnis für die Fortschrittsdateien
+progress_dir = config.get("progress_filepath")
+# Erstelle das Verzeichnis, falls es nicht existiert
+os.makedirs(progress_dir, exist_ok=True)
+# Pfad zur lokalen Fortschrittsdatei
+progress_lock = Lock()
 
 
 def get_instance_id():
@@ -67,6 +89,44 @@ def stop_ec2_instance():
             "Keine EC2-Instanz-ID gefunden. Die Instanz wird nicht gestoppt."
         )
         return
+
+
+def get_progress_file_path(industry):
+    # Verwende die normalisierte Version des Branchennamens für den Dateinamen
+    normalized_industry = normalize_industry_name(industry)
+    return os.path.join(progress_dir, f"progress_{normalized_industry}.json")
+
+
+def load_progress(industry):
+    progress_file = get_progress_file_path(industry)
+    if os.path.exists(progress_file):
+        with open(progress_file, "r") as file:
+            progress = json.load(file)
+    else:
+        # Initialisierung der Fortschrittsdaten, falls die Datei nicht existiert
+        progress = {"entry_count": 0, "last_loaded_page": 0}
+        save_progress(industry, progress)  # Erstelle die Datei mit den initialen Werten
+    progress["industry"] = industry  # Sicherstellen, dass der Schlüssel gesetzt ist
+    return progress
+
+
+def save_progress(industry, progress):
+    progress_file = get_progress_file_path(industry)
+    with progress_lock:  # Lock für thread-sicheren Zugriff innerhalb eines Prozesses
+        with open(progress_file, "w") as file:
+            json.dump(progress, file, indent=4)
+            logging.info(
+                f"Fortschritt für {industry} gespeichert: {progress['entry_count']} Einträge, {progress['last_loaded_page']} Seiten"
+            )
+
+
+def update_progress(progress, entries_increment, page_increment):
+    progress["entry_count"] += entries_increment
+    progress["last_loaded_page"] += page_increment
+
+    # Speichere den Fortschritt regelmäßig, z.B. nach jeder 10. Verarbeitung
+    if progress["entry_count"] % 10 == 0:
+        save_progress(progress["industry"], progress)
 
 
 def initialize_driver(use_proxy=False):
@@ -273,21 +333,29 @@ def check_and_store_email(email, company_title, industry, url):
 
 
 def scrape_industry(industry):
+    # Fortschritt laden
+    progress = load_progress(industry)
+    entry_count = progress["entry_count"]
+    last_loaded_page = progress["last_loaded_page"]
+
     driver = initialize_driver(use_proxy=False)
     visited_urls = set()
-    last_entry_count = 0
 
     try:
         driver.get(f"https://www.gelbeseiten.de/suche/{industry}")
         logging.info(
-            f"Besuche Branchenseite: https://www.gelbeseiten.de/suche/{industry}"
+            f"Beginne mit dem Scrapen der Branche: {industry} ab Eintrag {entry_count}"
         )
+
+        if last_loaded_page > 0:
+            for _ in range(last_loaded_page):
+                load_more_entries(driver)
 
         with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
             while True:
                 time.sleep(0.5)
-                new_company_urls, last_entry_count = extract_new_company_urls(
-                    driver, visited_urls, last_entry_count
+                new_company_urls, entry_count = extract_new_company_urls(
+                    driver, visited_urls, entry_count
                 )
 
                 if new_company_urls:
@@ -301,16 +369,22 @@ def scrape_industry(industry):
                     for future in as_completed(futures):
                         try:
                             future.result()
+                            update_progress(progress, 1, 0)
                         except Exception as exc:
                             logging.error(
                                 f"Fehler bei der Verarbeitung eines Unternehmens: {exc}"
                             )
 
-                if not load_more_entries(driver):
+                more_entries = load_more_entries(driver)
+                if more_entries:
+                    update_progress(progress, 0, 1)
+                else:
                     logging.info(f"Keine weiteren Einträge verfügbar für {industry}.")
                     break
     finally:
         driver.quit()
+        # Speichern des Fortschritts vor dem Beenden
+        save_progress(industry, progress)
 
 
 def process_industry(industry):

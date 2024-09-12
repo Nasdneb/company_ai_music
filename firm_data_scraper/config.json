@@ -1,6 +1,8 @@
 {
     "debug": true,
+    "progress_filepath": "firm_data_scraper/progress",
     "dynamodb_table_name": "company_info",
+    "gelbeseiten_progress": "gelbeseiten_progress",
     "max_threads": 5,
     "wait_timeout": 10,
     "industries": [
