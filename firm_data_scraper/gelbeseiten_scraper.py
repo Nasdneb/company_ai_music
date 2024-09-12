@@ -2,6 +2,7 @@ import logging
 import time
 import base64
 import re
+import os
 import random
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
@@ -14,6 +15,7 @@ from extension import proxies
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
 import boto3
+import json
 import hashlib
 
 # Logging-Konfiguration
@@ -21,60 +23,33 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
 
-# Konstanten
-DYNAMODB_TABLE_NAME = "company_info"  # Name deiner DynamoDB-Tabelle
-MAX_THREADS = 5
-WAIT_TIMEOUT = 10
-INDUSTRIES = [
-    "Frisör",
-    "Maler",
-    "Elektriker",
-    "Klempner",
-    "Heizung",
-    "Restaurants",
-    "Blumen",
-    "Baufirmen",
-    "Gebäudereinigung",
-    "Kurierdienste",
-    "Spediteure",
-    "Hotels",
-    "Immobilien",
-    "Massage",
-    "Landschaftsbau",
-    "Reisebüro",
-    "Schreiner",
-    "Metzger",
-    "Taxiunternehmen",
-    "Versicherung",
-    "Finanzberatung",
-]
-UNWANTED_EMAIL_KEYWORDS = [
-    "webmaster",
-    "admin",
-    "noreply",
-    "no-reply",
-    "postmaster",
-    "sales",
-    "billing",
-    "abuse",
-    "security",
-    "spam",
-]
+# Pfad zur Konfigurationsdatei
+config_path = os.path.join("firm_data_scraper", "config.json")
+
+# Konfiguration laden
+with open(config_path) as config_file:
+    config = json.load(config_file)
 
 # DynamoDB Client
 dynamodb = boto3.resource("dynamodb")
-table = dynamodb.Table(DYNAMODB_TABLE_NAME)
+table = dynamodb.Table(config["dynamodb_table_name"])
+
+MAX_THREADS = config["max_threads"]
+WAIT_TIMEOUT = config["wait_timeout"]
+INDUSTRIES = config["industries"]
+UNWANTED_EMAIL_KEYWORDS = config["unwanted_email_keywords"]
+PROXY_CONFIG = config["proxy_config"]
 
 
 def initialize_driver(use_proxy=False):
-    username = "spvl9pit6c"
-    password = "mPmj3S1u7c2qSGa~bb"
-    endpoint = "de.smartproxy.com"
-    port = "20000"
-
     chrome_options = webdriver.ChromeOptions()
     if use_proxy:
-        proxies_extension = proxies(username, password, endpoint, port)
+        proxies_extension = proxies(
+            PROXY_CONFIG["username"],
+            PROXY_CONFIG["password"],
+            PROXY_CONFIG["endpoint"],
+            PROXY_CONFIG["port"],
+        )
         chrome_options.add_extension(proxies_extension)
 
     chrome_options.add_argument("--headless=new")

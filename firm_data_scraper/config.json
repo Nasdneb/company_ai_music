@@ -1,0 +1,46 @@
+{
+    "dynamodb_table_name": "company_info",
+    "max_threads": 5,
+    "wait_timeout": 10,
+    "industries": [
+        "Frisör",
+        "Maler",
+        "Elektriker",
+        "Klempner",
+        "Heizung",
+        "Restaurants",
+        "Blumen",
+        "Baufirmen",
+        "Gebäudereinigung",
+        "Kurierdienste",
+        "Spediteure",
+        "Hotels",
+        "Immobilien",
+        "Massage",
+        "Landschaftsbau",
+        "Reisebüro",
+        "Schreiner",
+        "Metzger",
+        "Taxiunternehmen",
+        "Versicherung",
+        "Finanzberatung"
+    ],
+    "unwanted_email_keywords": [
+        "webmaster",
+        "admin",
+        "noreply",
+        "no-reply",
+        "postmaster",
+        "sales",
+        "billing",
+        "abuse",
+        "security",
+        "spam"
+    ],
+    "proxy_config": {
+        "username": "REMOVED_PROXY_USERNAME",
+        "password": "REMOVED_PROXY_PASSWORD",
+        "endpoint": "de.smartproxy.com",
+        "port": "20000"
+    }
+}
