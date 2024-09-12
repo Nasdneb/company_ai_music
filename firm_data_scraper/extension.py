@@ -1,4 +1,5 @@
 import zipfile
+import os
 
 
 def proxies(username, password, endpoint, port):
@@ -58,8 +59,18 @@ def proxies(username, password, endpoint, port):
 
     extension = "proxies_extension.zip"
 
-    with zipfile.ZipFile(extension, "w") as zp:
-        zp.writestr("manifest.json", manifest_json)
-        zp.writestr("background.js", background_js)
+    # Stelle sicher, dass der Dateiname korrekt ist und keine Fehler beim Schreiben auftreten
+    try:
+        with zipfile.ZipFile(extension, "w") as zp:
+            zp.writestr("manifest.json", manifest_json)
+            zp.writestr("background.js", background_js)
+    except Exception as e:
+        print(f"Fehler beim Erstellen der ZIP-Datei: {e}")
+        return None
 
-    return extension
+    # Überprüfe, ob die Datei tatsächlich eine gültige ZIP-Datei ist
+    if not zipfile.is_zipfile(extension):
+        print("Die erstellte Datei ist keine gültige ZIP-Datei.")
+        return None
+
+    return os.path.abspath(extension)

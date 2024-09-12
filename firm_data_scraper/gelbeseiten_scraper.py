@@ -138,22 +138,25 @@ def initialize_driver(use_proxy=False):
             PROXY_CONFIG["endpoint"],
             PROXY_CONFIG["port"],
         )
-        chrome_options.add_extension(proxies_extension)
-
+        if proxies_extension and os.path.exists(proxies_extension):
+            chrome_options.add_extension(proxies_extension)
+        else:
+            logging.error(
+                "Proxy-Erweiterung konnte nicht geladen werden. Überprüfen Sie die Proxy-Konfiguration."
+            )
     chrome_options.add_argument("--headless=new")
     chrome_options.add_argument("--disable-gpu")
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
-    chrome_options.add_experimental_option(
-        "prefs", {"profile.managed_default_content_settings.images": 2}
-    )
-    chrome_options.add_argument(
-        "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints"
-    )
 
-    return webdriver.Chrome(
-        service=Service(ChromeDriverManager().install()), options=chrome_options
-    )
+    try:
+        driver = webdriver.Chrome(
+            service=Service(ChromeDriverManager().install()), options=chrome_options
+        )
+        return driver
+    except Exception as e:
+        logging.error(f"Fehler beim Initialisieren des ChromeDrivers: {e}")
+        return None
 
 
 def should_exclude_company(company_title, industry):
