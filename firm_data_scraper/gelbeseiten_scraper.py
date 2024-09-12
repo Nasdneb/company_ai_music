@@ -131,6 +131,8 @@ def update_progress(progress, entries_increment, page_increment):
 
 def initialize_driver(use_proxy=False):
     chrome_options = webdriver.ChromeOptions()
+    proxies_extension = None  # Initialisierung der Variable
+
     if use_proxy:
         proxies_extension = proxies(
             PROXY_CONFIG["username"],
@@ -138,13 +140,16 @@ def initialize_driver(use_proxy=False):
             PROXY_CONFIG["endpoint"],
             PROXY_CONFIG["port"],
         )
-    if proxies_extension and os.path.exists(proxies_extension):
-        logging.info(f"Lade Proxy-Erweiterung: {proxies_extension}")
-        chrome_options.add_extension(proxies_extension)
-    else:
-        logging.error(
-            "Proxy-Erweiterung konnte nicht geladen werden. Überprüfen Sie die Proxy-Konfiguration."
-        )
+
+        # Überprüfen, ob die Erweiterung erfolgreich erstellt wurde
+        if proxies_extension and os.path.exists(proxies_extension):
+            logging.info(f"Lade Proxy-Erweiterung: {proxies_extension}")
+            chrome_options.add_extension(proxies_extension)
+        else:
+            logging.error(
+                "Proxy-Erweiterung konnte nicht geladen werden. Überprüfen Sie die Proxy-Konfiguration."
+            )
+            return None  # Frühzeitiges Beenden, falls die Erweiterung nicht geladen werden kann
 
     chrome_options.add_argument("--headless=new")
     chrome_options.add_argument("--disable-gpu")
