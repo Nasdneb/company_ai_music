@@ -338,7 +338,7 @@ def scrape_industry(industry):
     entry_count = progress["entry_count"]
     last_loaded_page = progress["last_loaded_page"]
 
-    driver = initialize_driver(use_proxy=False)
+    driver = initialize_driver(use_proxy=True)
     visited_urls = set()
 
     try:
