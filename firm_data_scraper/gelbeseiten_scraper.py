@@ -20,6 +20,7 @@ import json
 import hashlib
 import multiprocessing
 from functools import partial
+from models.customer_info import CustomerInfo
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -43,6 +44,7 @@ INDUSTRIES = config["industries"]
 UNWANTED_EMAIL_KEYWORDS = config["unwanted_email_keywords"]
 PROXY_CONFIG = config["proxy_config"]
 DEBUG = config.get("debug", False)
+EXCLUDED_FRANCHISES = config["excluded_franchises"]
 
 
 def get_instance_id():
@@ -91,6 +93,16 @@ def initialize_driver(use_proxy=False):
 
     return webdriver.Chrome(
         service=Service(ChromeDriverManager().install()), options=chrome_options
+    )
+
+
+def should_exclude_company(company_title, industry):
+    """
+    Prüft, ob ein Unternehmen ausgeschlossen werden soll basierend auf der Franchise-Liste.
+    """
+    excluded_companies = EXCLUDED_FRANCHISES.get(industry.lower(), [])
+    return any(
+        franchise.lower() in company_title.lower() for franchise in excluded_companies
     )
 
 
@@ -198,17 +210,34 @@ def generate_company_id(url):
 
 
 def visit_page_and_find_email(url, company_title, industry):
+    # Ausschlussprüfung basierend auf Franchise-Liste
+
+    if should_exclude_company(company_title, industry):
+        logging.info(
+            f"Unternehmen ausgeschlossen: {company_title} (Branche: {industry})"
+        )
+        return
+
     driver = initialize_driver()  # Erstelle einen neuen Driver für jede Aufgabe
     try:
         driver.get(url)
-        logging.info(f"Besuche URL: {url}")
+        logging.info(f"Besuche Firmen-Website: {url}")
         WebDriverWait(driver, WAIT_TIMEOUT).until(
             EC.presence_of_element_located((By.TAG_NAME, "body"))
         )
         email = find_email_on_page(driver.page_source)
 
         if not email:
-            subpages = ["impressum", "kontakt", "about", "ueber-uns", "contact"]
+            subpages = [
+                "impressum",
+                "impressum.html",
+                "kontakt",
+                "about",
+                "ueber-uns",
+                "kontakt.html",
+                "about.html",
+                "ueber-uns.html",
+            ]
             for subpage in subpages:
                 subpage_url = f"{url.rstrip('/')}/{subpage}"
                 driver.get(subpage_url)
@@ -222,9 +251,6 @@ def visit_page_and_find_email(url, company_title, industry):
 
         if email:
             logging.info(f"E-Mail gefunden für {company_title}: {email}")
-            print(
-                f"Unternehmen: {company_title}\nE-Mail: {email}\nBranche: {industry}\n"
-            )
             check_and_store_email(email, company_title, industry, url)
 
         else:
@@ -236,28 +262,14 @@ def visit_page_and_find_email(url, company_title, industry):
 
 
 def check_and_store_email(email, company_title, industry, url):
+    # Generiere die company_id durch einen Hash der URL
     company_id = generate_company_id(url)
-    try:
-        # Prüfe, ob die Firma bereits in der Tabelle existiert
-        response = table.get_item(Key={"company_id": company_id})
-        if "Item" in response:
-            logging.info(f"Firma bereits vorhanden: {company_title}")
-        else:
-            if not DEBUG:
-                # Speichere die neue Firma
-                table.put_item(
-                    Item={
-                        "company_id": company_id,
-                        "email": email,
-                        "company_title": company_title,
-                        "industry": industry,
-                        "timestamp": int(time.time()),
-                        "url": url,
-                    }
-                )
-            logging.info(f"Firma gespeichert: {company_title}")
-    except Exception as e:
-        logging.error(f"Fehler beim Speichern der E-Mail in DynamoDB: {str(e)}")
+
+    # Erstelle ein neues CustomerInfo-Objekt
+    customer = CustomerInfo(company_id, email, company_title, industry, url)
+
+    # Speichere die Kundeninformationen in DynamoDB
+    customer.save_to_dynamodb()
 
 
 def scrape_industry(industry):
@@ -312,9 +324,14 @@ def main():
     logging.info(f"Number of CPU cores: {cpu_count}")
 
     try:
-        # Normaler Multiprocessing-Modus
-        with multiprocessing.Pool(processes=cpu_count) as pool:
-            pool.map(process_industry, INDUSTRIES)
+        if DEBUG:
+            # Im Debug-Modus sequentiell ausführen
+            for industry in INDUSTRIES:
+                process_industry(industry)
+        else:
+            # Normaler Multiprocessing-Modus
+            with multiprocessing.Pool(processes=cpu_count) as pool:
+                pool.map(process_industry, INDUSTRIES)
     except Exception as e:
         logging.error(f"Fehler während des Scrapings: {e}")
     finally:
