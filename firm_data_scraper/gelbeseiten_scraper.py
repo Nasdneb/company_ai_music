@@ -50,7 +50,7 @@ with open(config_path) as config_file:
     config = json.load(config_file)
 
 # DynamoDB Client
-dynamodb = boto3.resource("dynamodb")
+dynamodb = boto3.resource("dynamodb", region_name="eu-north-1")
 table = dynamodb.Table(config["dynamodb_table_name"])
 
 MAX_THREADS = config["max_threads"]
