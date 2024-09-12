@@ -14,6 +14,7 @@ from extension import proxies
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
 import boto3
+import hashlib
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -188,6 +189,13 @@ def contains_unwanted_keywords(email):
     return any(keyword in local_part for keyword in UNWANTED_EMAIL_KEYWORDS)
 
 
+def generate_company_id(url):
+    """
+    Erzeugt eine eindeutige company_id basierend auf der URL.
+    """
+    return hashlib.md5(url.encode()).hexdigest()
+
+
 def visit_page_and_find_email(url, company_title, industry):
     driver = initialize_driver()  # Erstelle einen neuen Driver für jede Aufgabe
     try:
@@ -227,15 +235,17 @@ def visit_page_and_find_email(url, company_title, industry):
 
 
 def check_and_store_email(email, company_title, industry, url):
+    company_id = generate_company_id(url)
     try:
-        # Prüfe, ob die E-Mail bereits in der Tabelle existiert
-        response = table.get_item(Key={"email": email})
+        # Prüfe, ob die Firma bereits in der Tabelle existiert
+        response = table.get_item(Key={"company_id": company_id})
         if "Item" in response:
-            logging.info(f"E-Mail bereits vorhanden: {email}")
+            logging.info(f"Firma bereits vorhanden: {company_title}")
         else:
-            # Speichere die neue E-Mail
+            # Speichere die neue Firma
             table.put_item(
                 Item={
+                    "company_id": company_id,
                     "email": email,
                     "company_title": company_title,
                     "industry": industry,
@@ -249,7 +259,7 @@ def check_and_store_email(email, company_title, industry, url):
 
 
 def scrape_industry(industry):
-    driver = initialize_driver(use_proxy=True)
+    driver = initialize_driver(use_proxy=False)
     visited_urls = set()
     last_entry_count = 0
 
