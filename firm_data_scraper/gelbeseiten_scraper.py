@@ -149,6 +149,11 @@ def initialize_driver(use_proxy=False):
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
 
+    # Deaktiviere die Optimierungs-Features
+    chrome_options.add_argument(
+        "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints"
+    )
+
     try:
         driver = webdriver.Chrome(
             service=Service(ChromeDriverManager().install()), options=chrome_options
