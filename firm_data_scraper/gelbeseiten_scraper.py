@@ -411,7 +411,7 @@ def process_industry(industry):
 
 
 def main():
-    cpu_count = multiprocessing.cpu_count()
+    cpu_count = min(multiprocessing.cpu_count(), 8)
     logging.info(f"Number of CPU cores: {cpu_count}")
 
     try:
