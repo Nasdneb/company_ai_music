@@ -310,11 +310,7 @@ def visit_page_and_find_email(url, company_title, industry):
                 "impressum",
                 "impressum.html",
                 "kontakt",
-                "about",
-                "ueber-uns",
                 "kontakt.html",
-                "about.html",
-                "ueber-uns.html",
             ]
             for subpage in subpages:
                 subpage_url = f"{url.rstrip('/')}/{subpage}"
@@ -366,8 +362,11 @@ def scrape_industry(industry):
         )
 
         if last_loaded_page > 0:
-            for _ in range(last_loaded_page):
+            for i in range(last_loaded_page):
                 load_more_entries(driver)
+                logging.info(
+                    f"Lade mehr Einträge für {industry}: {i}/{last_loaded_page}"
+                )
 
         with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
             while True:

@@ -6,14 +6,6 @@
     "max_threads": 5,
     "wait_timeout": 10,
     "industries": [
-        "Frisör",
-        "Maler",
-        "Elektriker",
-        "Klempner",
-        "Heizung",
-        "Restaurants",
-        "Blumen",
-        "Baufirmen",
         "Gebäudereinigung",
         "Kurierdienste",
         "Spediteure",
@@ -26,7 +18,15 @@
         "Metzger",
         "Taxiunternehmen",
         "Versicherung",
-        "Finanzberatung"
+        "Finanzberatung",
+        "Frisör",
+        "Maler",
+        "Elektriker",
+        "Klempner",
+        "Heizung",
+        "Restaurants",
+        "Blumen",
+        "Baufirmen"
     ],
     "unwanted_email_keywords": [
         "webmaster",
