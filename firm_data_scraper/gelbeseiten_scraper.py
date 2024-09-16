@@ -181,21 +181,20 @@ def initialize_driver(use_proxy=False):
         "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints"
     )
 
-    # Apply Selenium Stealth settings specific for a German profile
-    stealth(
-        driver,
-        languages=["de-DE", "de"],
-        vendor="Google Inc.",
-        platform="Win64",  # Common platform for Windows users in Germany
-        webgl_vendor="Intel Inc.",
-        renderer="Intel Iris OpenGL Engine",
-        fix_hairline=True,
-    )
-    driver.set_window_size(1080, 800)  # set the size of the window
-
     try:
         driver = webdriver.Chrome(
             service=Service(ChromeDriverManager().install()), options=chrome_options
+        )
+        driver.set_window_size(1080, 800)  # set the size of the window
+        # Apply Selenium Stealth settings specific for a German profile
+        stealth(
+            driver,
+            languages=["de-DE", "de"],
+            vendor="Google Inc.",
+            platform="Win64",  # Common platform for Windows users in Germany
+            webgl_vendor="Intel Inc.",
+            renderer="Intel Iris OpenGL Engine",
+            fix_hairline=True,
         )
         return driver
     except Exception as e:
@@ -450,7 +449,7 @@ def scrape_industry(industry):
                             logging.error(
                                 f"Fehler bei der Verarbeitung eines Unternehmens: {exc}"
                             )
-
+                logging.info("urls abgearbeitet. versuche mehr einträge zu laden")
                 more_entries = load_more_entries(driver)
                 if more_entries:
                     update_progress(progress, 0, 1)

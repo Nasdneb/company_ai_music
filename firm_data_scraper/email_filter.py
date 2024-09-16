@@ -6,7 +6,7 @@ dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table("company_info")
 
 # Erweitertes Regex zum Ausschluss bekannter Dateiendungen und unerwünschter Domains
-EMAIL_REGEX = r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(?!jpg|jpeg|png|svg|gif|bmp|tiff|webp|css|js|html|pdf|woff|woff2|ttf|eot|ico|mp3|mp4|m4v|wav|flac|avi|mov|mkv|gif|psd|eps|ps|m4a|ogg|wmv|webm|sentry|wixpress|\d+|amazon|google|wordpress)[A-Za-z]{2,}\b"
+EMAIL_REGEX = r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(?!jpg|jpeg|png|svg|gif|bmp|tiff|webp|css|js|html|pdf|woff|woff2|ttf|eot|ico|mp3|mp4|m4v|wav|flac|avi|mov|mkv|gif|psd|eps|ps|m4a|ogg|wmv|webm|sentry|wixpress|\d+|amazon|google|wordpress|min)[A-Za-z]{2,}\b"
 
 # Zusätzliche unerwünschte Domains und Keywords
 UNWANTED_DOMAINS = [
@@ -15,9 +15,14 @@ UNWANTED_DOMAINS = [
     "wordpress.com",
     "sentry-next.wixpress.com",
 ]
-UNWANTED_KEYWORDS = ["api-services-support", "dpo"]
+
+# Additional unwanted keywords and patterns
+UNWANTED_KEYWORDS = ["api-services-support", "dpo", "swiper-bundle"]
 LONG_ALPHA_NUMERIC_PATTERN = (
     r"^[a-f0-9]{20,}$"  # Regex to match long alphanumeric strings
+)
+FILE_LIKE_PATTERN = (
+    r"@[A-Za-z0-9._%+-]+(\.min)?\.(js|css|html|svg|json)$"  # Match file-like patterns
 )
 
 
@@ -40,6 +45,10 @@ def contains_unwanted_domain_or_keyword(email):
     if re.match(LONG_ALPHA_NUMERIC_PATTERN, local_part):
         return True
 
+    # Check for file-like patterns in the email
+    if re.search(FILE_LIKE_PATTERN, email):
+        return True
+
     return False
 
 
@@ -47,6 +56,7 @@ def is_email_filtered(email):
     """
     Prüft, ob die E-Mail den Filterkriterien entspricht.
     """
+    # Check against extended regex for emails
     if not re.match(EMAIL_REGEX, email):
         return False
     if contains_unwanted_domain_or_keyword(email):
