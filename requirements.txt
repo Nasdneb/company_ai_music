@@ -5,8 +5,8 @@ backcall==0.2.0
 beautifulsoup4==4.12.3
 bleach==6.1.0
 blinker==1.8.2
-boto3==1.35.14
-botocore==1.35.14
+boto3
+botocore
 Brotli==1.1.0
 certifi==2024.8.30
 cffi==1.17.1
@@ -82,7 +82,7 @@ traitlets==5.14.3
 trio==0.26.2
 trio-websocket==0.11.1
 typing_extensions==4.12.2
-urllib3==2.2.2
+urllib3
 wcwidth==0.2.13
 webdriver-manager==4.0.2
 webencodings==0.5.1
