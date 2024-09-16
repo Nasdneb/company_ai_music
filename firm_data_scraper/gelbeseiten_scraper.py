@@ -36,6 +36,7 @@ from selenium.common.exceptions import (
     NoSuchElementException,
     StaleElementReferenceException,
 )
+from multiprocessing import Pool, cpu_count
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -529,23 +530,45 @@ def scrape_industry(industry):
         save_progress(industry, progress)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Scrape data for a given industry.")
-    parser.add_argument("industry", type=str, help="Name of the industry to scrape")
-    args = parser.parse_args()
-
-    industry = args.industry
-
-    logging.info(f"Starting scraping for industry: {industry}")
-
+def scrape_industry_wrapper(industry):
+    """Wrapper function for multiprocessing to handle each industry."""
     try:
+        logging.info(f"Starting scraping for industry: {industry}")
         scrape_industry(industry)
     except Exception as e:
-        logging.error(f"Error during scraping: {e}", exc_info=True)
+        logging.error(
+            f"Error during scraping for industry {industry}: {e}", exc_info=True
+        )
     finally:
-        logging.info("Scraping process completed.")
-        if not DEBUG:
-            stop_ec2_instance()
+        logging.info(f"Scraping process completed for industry: {industry}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Scrape data for given industries.")
+    parser.add_argument(
+        "industries",
+        type=str,
+        nargs="+",  # This allows one or more arguments to be captured in a list
+        help="Names of the industries to scrape, separated by space",
+    )
+    args = parser.parse_args()
+
+    industries = args.industries
+
+    logging.info(
+        f"Starting multiprocessing scraping for industries: {', '.join(industries)}"
+    )
+
+    # Determine the number of processes to run based on available CPU cores
+    num_processes = min(len(industries), cpu_count())
+
+    # Create a pool of processes
+    with Pool(processes=num_processes) as pool:
+        pool.map(scrape_industry_wrapper, industries)
+
+    logging.info("All industries have been processed.")
+    if not DEBUG:
+        stop_ec2_instance()
 
 
 if __name__ == "__main__":
