@@ -336,6 +336,12 @@ def process_company_page(driver, url, company_title, industry):
         WebDriverWait(driver, WAIT_TIMEOUT).until(
             EC.presence_of_element_located((By.TAG_NAME, "body"))
         )
+
+        # Check if the URL has changed (redirect detected)
+        if driver.current_url != url:
+            logging.warning(f"Redirected from {url} to {driver.current_url}. Skipping.")
+            return  # Skip further processing if redirected
+
         email = find_email_on_page(driver.page_source)
 
         if not email:
