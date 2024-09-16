@@ -88,5 +88,6 @@ $RECYCLE.BIN/
 *.log
 
 *.zip
-/firm_data_scraper/progress/
 
+/firm_data_scraper/progress/
+/firm_data_scraper/test/

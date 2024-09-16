@@ -23,6 +23,7 @@ from functools import partial
 from models.customer_info import CustomerInfo
 from threading import Lock
 import unicodedata
+import email_filter
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -252,11 +253,12 @@ def find_email_on_page(page_source):
     cleaned_emails = [
         clean_email(email) for email in emails if "@" in clean_email(email)
     ]
+
+    # Verwende die Funktion aus dem Modul, um valide E-Mails zu filtern
     valid_emails = [
-        email
-        for email in cleaned_emails
-        if validate_email(email) and not contains_unwanted_keywords(email)
+        email for email in cleaned_emails if email_filter.is_email_filtered(email)
     ]
+
     return valid_emails[0] if valid_emails else None
 
 
@@ -352,8 +354,10 @@ def scrape_industry(industry):
     entry_count = progress["entry_count"]
     last_loaded_page = progress["last_loaded_page"]
 
-    driver = initialize_driver(use_proxy=True)
     visited_urls = set()
+
+    # Initialisiere den Driver mit neuer Proxy-Einstellung
+    driver = initialize_driver(use_proxy=True)
 
     try:
         driver.get(f"https://www.gelbeseiten.de/suche/{industry}")
@@ -365,7 +369,7 @@ def scrape_industry(industry):
             for i in range(last_loaded_page):
                 load_more_entries(driver)
                 logging.info(
-                    f"Lade mehr Einträge für {industry}: {i}/{last_loaded_page}"
+                    f"Lade mehr Einträge für {industry}: {i+1}/{last_loaded_page}"
                 )
 
         with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
@@ -374,8 +378,7 @@ def scrape_industry(industry):
                 new_company_urls, entry_count = extract_new_company_urls(
                     driver, visited_urls, entry_count
                 )
-
-                if new_company_urls:
+                if new_company_urls and not DEBUG:
                     logging.info(
                         f"{len(new_company_urls)} neue URLs für {industry} gefunden."
                     )

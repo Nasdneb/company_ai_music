@@ -1,0 +1,92 @@
+import re
+import boto3
+
+# DynamoDB client initialisieren
+dynamodb = boto3.resource("dynamodb")
+table = dynamodb.Table("company_info")
+
+# Erweitertes Regex zum Ausschluss bekannter Dateiendungen und unerwünschter Domains
+EMAIL_REGEX = r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(?!jpg|jpeg|png|svg|gif|bmp|tiff|webp|css|js|html|pdf|woff|woff2|ttf|eot|ico|mp3|mp4|m4v|wav|flac|avi|mov|mkv|gif|psd|eps|ps|m4a|ogg|wmv|webm|sentry|wixpress|\d+|amazon|google|wordpress)[A-Za-z]{2,}\b"
+
+# Zusätzliche unerwünschte Domains und Keywords
+UNWANTED_DOMAINS = [
+    "amazon.com",
+    "google.com",
+    "wordpress.com",
+    "sentry-next.wixpress.com",
+]
+UNWANTED_KEYWORDS = ["api-services-support", "dpo"]
+LONG_ALPHA_NUMERIC_PATTERN = (
+    r"^[a-f0-9]{20,}$"  # Regex to match long alphanumeric strings
+)
+
+
+def contains_unwanted_domain_or_keyword(email):
+    """
+    Überprüft, ob die E-Mail eine unerwünschte Domain oder unerwünschte Keywords enthält.
+    """
+    domain = email.split("@")[-1].lower()
+    local_part = email.split("@")[0].lower()
+
+    # Check for unwanted domains
+    if any(domain.endswith(unwanted_domain) for unwanted_domain in UNWANTED_DOMAINS):
+        return True
+
+    # Check for unwanted keywords in the local part
+    if any(keyword in local_part for keyword in UNWANTED_KEYWORDS):
+        return True
+
+    # Check if local part is a long alphanumeric string
+    if re.match(LONG_ALPHA_NUMERIC_PATTERN, local_part):
+        return True
+
+    return False
+
+
+def is_email_filtered(email):
+    """
+    Prüft, ob die E-Mail den Filterkriterien entspricht.
+    """
+    if not re.match(EMAIL_REGEX, email):
+        return False
+    if contains_unwanted_domain_or_keyword(email):
+        return False
+    return True
+
+
+def fetch_emails_from_dynamodb():
+    """
+    Ruft E-Mails aus einer DynamoDB-Tabelle ab.
+    """
+    items = []
+    response = table.scan()
+
+    # Sammle alle Items, auch wenn mehrere Scan-Aufrufe nötig sind
+    while True:
+        items.extend(response["Items"])
+        # Check if there's more data to fetch
+        if "LastEvaluatedKey" in response:
+            response = table.scan(ExclusiveStartKey=response["LastEvaluatedKey"])
+        else:
+            break
+
+    return items
+
+
+def filter_emails():
+    """
+    Filtert E-Mails aus der DynamoDB-Tabelle und gibt gefilterte E-Mails zurück.
+    """
+    items = fetch_emails_from_dynamodb()
+    filtered_emails = []
+
+    # Gehe durch alle Einträge und prüfe die E-Mails
+    for item in items:
+        email = item.get("email")
+        if email and not is_email_filtered(email):
+            filtered_emails.append(email)
+
+    print(f"Gefilterte E-Mails: {filtered_emails}")
+    print(f"Anzahl gefilterter E-Mails: {len(filtered_emails)}")
+
+    return filtered_emails

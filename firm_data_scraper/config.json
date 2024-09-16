@@ -44,7 +44,7 @@
         "username": "REMOVED_PROXY_USERNAME",
         "password": "REMOVED_PROXY_PASSWORD",
         "endpoint": "de.smartproxy.com",
-        "port": "20000"
+        "port": "20001"
     },
     "excluded_franchises": {
         "restaurants": [
