@@ -37,6 +37,10 @@ from selenium.common.exceptions import (
     StaleElementReferenceException,
 )
 from multiprocessing import Pool, cpu_count
+import gc
+
+gc.collect()
+
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -172,8 +176,10 @@ def initialize_driver(use_proxy=False):
     chrome_options.add_argument("referer=https://www.google.com/")
     chrome_options.add_argument("--headless=new")
     chrome_options.add_argument("--disable-gpu")
+    chrome_options.add_argument("--disable-cache")
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
+    chrome_options.add_argument("--disable-images")
     chrome_options.add_argument(
         "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints"
     )
@@ -188,6 +194,7 @@ def initialize_driver(use_proxy=False):
         if use_proxy:
             driver.set_window_size(1080, 800)
             driver.set_page_load_timeout(10)  # Set a page load timeout of 10 seconds
+            driver.delete_all_cookies()
             stealth(
                 driver,
                 languages=["de-DE", "de"],
@@ -216,16 +223,12 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
         # Wait explicitly for the entries to be loaded
         WebDriverWait(driver, WAIT_TIMEOUT).until(
             EC.presence_of_all_elements_located(
-                (
-                    By.CSS_SELECTOR,
-                    f"article.mod-Treffer:nth-child(n+{last_entry_count + 1})",
-                )
+                (By.CSS_SELECTOR, "article.mod-Treffer")
             )
         )
 
-        new_entries = driver.find_elements(
-            By.CSS_SELECTOR, f"article.mod-Treffer:nth-child(n+{last_entry_count + 1})"
-        )
+        # Since old entries are deleted, we process all found entries as new
+        new_entries = driver.find_elements(By.CSS_SELECTOR, "article.mod-Treffer")
 
         logging.info(f"{len(new_entries)} entries loaded")
 
@@ -250,6 +253,7 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
                             logging.info(
                                 f"New URL found: {website_url} - {company_title}"
                             )
+
             except (NoSuchElementException, StaleElementReferenceException) as e:
                 logging.error(
                     f"Error processing entry element: {str(e)}", exc_info=True
@@ -271,8 +275,25 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
         return [], last_entry_count
 
 
+def remove_all_processed_entries(driver):
+    try:
+        # JavaScript to remove all entries from the DOM
+        driver.execute_script(
+            """
+            let entries = document.querySelectorAll('article.mod-Treffer');
+            entries.forEach(entry => entry.remove());
+        """
+        )
+        logging.info("All processed entries removed from the DOM.")
+    except WebDriverException as e:
+        logging.error(f"Error removing processed entries: {e}", exc_info=True)
+
+
 def load_more_entries(driver):
     try:
+        remove_all_processed_entries(driver)
+        gc.collect()
+
         load_more_button = WebDriverWait(driver, WAIT_TIMEOUT).until(
             EC.element_to_be_clickable((By.CSS_SELECTOR, "#mod-LoadMore--button"))
         )
