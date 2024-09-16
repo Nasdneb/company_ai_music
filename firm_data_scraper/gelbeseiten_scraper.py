@@ -28,6 +28,8 @@ import argparse
 from selenium_stealth import stealth
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
+import concurrent.futures
+
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -289,7 +291,7 @@ def generate_company_id(url):
     return hashlib.md5(url.encode()).hexdigest()
 
 
-def visit_page_and_find_email(url, company_title, industry):
+def visit_page_and_find_email(url, company_title, industry, timeout=15):
     if should_exclude_company(company_title, industry):
         logging.info(f"Excluded company: {company_title} (Industry: {industry})")
         return
@@ -300,11 +302,34 @@ def visit_page_and_find_email(url, company_title, industry):
         logging.info(f"Company already exists: {company_title}")
         return
 
-    driver = initialize_driver()  # Erstelle einen neuen Driver für jede Aufgabe
+    driver = initialize_driver()  # Create a new driver for each task
     if not driver:
         logging.error("Failed to initialize WebDriver. Skipping company.")
         return
 
+    try:
+        with concurrent.futures.ThreadPoolExecutor() as executor:
+            future = executor.submit(
+                process_company_page, driver, url, company_title, industry
+            )
+            result = future.result(timeout=timeout)  # Set timeout here
+
+        if result:
+            email, company_title, industry, url = result
+            check_and_store_email(email, company_title, industry, url)
+        else:
+            logging.info(f"No email address found for: {company_title}")
+
+    except concurrent.futures.TimeoutError:
+        logging.error(f"Timeout occurred while processing {url}. Skipping.")
+    except WebDriverException as e:
+        logging.error(f"Error visiting website {url}: {e}", exc_info=True)
+    finally:
+        logging.debug("Quitting WebDriver.")
+        driver.quit()
+
+
+def process_company_page(driver, url, company_title, industry):
     try:
         driver.get(url)
         logging.info(f"Visiting company website: {url}")
@@ -337,17 +362,16 @@ def visit_page_and_find_email(url, company_title, industry):
 
         if email:
             logging.info(f"Email found for {company_title}: {email}")
-            check_and_store_email(email, company_title, industry, url)
+            return email, company_title, industry, url
         else:
-            logging.info(f"No email address found for: {company_title}")
+            return None
 
     except TimeoutException:
         logging.error(f"Page load timeout for URL: {url}. Skipping.")
+        return None
     except WebDriverException as e:
         logging.error(f"Error visiting website {url}: {e}", exc_info=True)
-    finally:
-        logging.debug("Quitting WebDriver.")
-        driver.quit()
+        return None
 
 
 def check_and_store_email(email, company_title, industry, url):
@@ -405,7 +429,9 @@ def scrape_industry(industry):
                         f"Found {len(new_company_urls)} new URLs for {industry}."
                     )
                     futures = [
-                        executor.submit(visit_page_and_find_email, url, title, industry)
+                        executor.submit(
+                            visit_page_and_find_email, url, title, industry, timeout=15
+                        )
                         for url, title in new_company_urls
                     ]
                     for future in as_completed(futures):
