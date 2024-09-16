@@ -6,6 +6,7 @@
     "max_threads": 5,
     "wait_timeout": 10,
     "industries": [
+        "Finanzberatung",
         "Gebäudereinigung",
         "Kurierdienste",
         "Spediteure",
@@ -18,7 +19,6 @@
         "Metzger",
         "Taxiunternehmen",
         "Versicherung",
-        "Finanzberatung",
         "Frisör",
         "Maler",
         "Elektriker",
