@@ -213,7 +213,7 @@ def should_exclude_company(company_title, industry):
 def extract_new_company_urls(driver, visited_urls, last_entry_count):
     try:
         # Wait explicitly for the entries to be loaded
-        WebDriverWait(driver, 10).until(
+        WebDriverWait(driver, WAIT_TIMEOUT).until(
             EC.presence_of_all_elements_located(
                 (
                     By.CSS_SELECTOR,
@@ -225,6 +225,8 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
         new_entries = driver.find_elements(
             By.CSS_SELECTOR, f"article.mod-Treffer:nth-child(n+{last_entry_count + 1})"
         )
+
+        logging.info(f"{len(new_entries)} entries loaded")
 
         new_company_urls = []
         for element in new_entries:
@@ -337,12 +339,14 @@ def visit_page_and_find_email(url, company_title, industry):
             allow_redirects=True,
         )
 
+        """
         # Check if redirected to an acceptable URL
         if not is_acceptable_redirect(url, response.url):
             logging.warning(
                 f"Redirected from {url} to {response.url}. Base name changed significantly. Skipping."
             )
             return
+        """
 
         email = find_email_on_page(response.text)
 
