@@ -37,7 +37,6 @@ from selenium.common.exceptions import (
     StaleElementReferenceException,
 )
 
-
 # Logging-Konfiguration
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -142,6 +141,7 @@ def update_progress(progress, entries_increment, page_increment):
 def initialize_driver(use_proxy=False):
     logging.info("Initializing WebDriver.")
     chrome_options = webdriver.ChromeOptions()
+
     proxies_extension = None
 
     if use_proxy:
@@ -160,9 +160,9 @@ def initialize_driver(use_proxy=False):
             logging.error("Failed to load proxy extension. Check proxy configuration.")
             return None
 
-    ua = UserAgent()
-    user_agent = ua.random
-    chrome_options.add_argument(f"user-agent={user_agent}")
+        ua = UserAgent()
+        user_agent = ua.random
+        chrome_options.add_argument(f"user-agent={user_agent}")
 
     # Additional anti-detection options
     chrome_options.add_argument("--disable-blink-features=AutomationControlled")
@@ -173,6 +173,9 @@ def initialize_driver(use_proxy=False):
     chrome_options.add_argument("--disable-gpu")
     chrome_options.add_argument("--no-sandbox")
     chrome_options.add_argument("--disable-dev-shm-usage")
+    chrome_options.add_argument(
+        "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints"
+    )
     chrome_options.add_experimental_option(
         "prefs", {"profile.managed_default_content_settings.images": 2}
     )
@@ -181,17 +184,18 @@ def initialize_driver(use_proxy=False):
         driver = webdriver.Chrome(
             service=Service(ChromeDriverManager().install()), options=chrome_options
         )
-        driver.set_window_size(1080, 800)
-        driver.set_page_load_timeout(10)  # Set a page load timeout of 10 seconds
-        stealth(
-            driver,
-            languages=["de-DE", "de"],
-            vendor="Google Inc.",
-            platform="Win64",
-            webgl_vendor="Intel Inc.",
-            renderer="Intel Iris OpenGL Engine",
-            fix_hairline=True,
-        )
+        if use_proxy:
+            driver.set_window_size(1080, 800)
+            driver.set_page_load_timeout(10)  # Set a page load timeout of 10 seconds
+            stealth(
+                driver,
+                languages=["de-DE", "de"],
+                vendor="Google Inc.",
+                platform="Win64",
+                webgl_vendor="Intel Inc.",
+                renderer="Intel Iris OpenGL Engine",
+                fix_hairline=True,
+            )
         logging.info("WebDriver initialized successfully.")
         return driver
     except Exception as e:
@@ -313,7 +317,7 @@ def generate_company_id(url):
     return hashlib.md5(url.encode()).hexdigest()
 
 
-def visit_page_and_find_email(url, company_title, industry, timeout=15):
+def visit_page_and_find_email(url, company_title, industry):
     if should_exclude_company(company_title, industry):
         logging.info(f"Excluded company: {company_title} (Industry: {industry})")
         return
@@ -324,31 +328,50 @@ def visit_page_and_find_email(url, company_title, industry, timeout=15):
         logging.info(f"Company already exists: {company_title}")
         return
 
-    driver = initialize_driver()  # Create a new driver for each task
-    if not driver:
-        logging.error("Failed to initialize WebDriver. Skipping company.")
-        return
-
     try:
-        with concurrent.futures.ThreadPoolExecutor() as executor:
-            future = executor.submit(
-                process_company_page, driver, url, company_title, industry
-            )
-            result = future.result(timeout=timeout)  # Set timeout here
+        # Fetch the page source using requests
+        response = requests.get(
+            url,
+            headers={"User-Agent": UserAgent().random},
+            timeout=WAIT_TIMEOUT,
+            allow_redirects=True,
+        )
 
-        if result:
-            email, company_title, industry, url = result
+        # Check if redirected to an acceptable URL
+        if not is_acceptable_redirect(url, response.url):
+            logging.warning(
+                f"Redirected from {url} to {response.url}. Base name changed significantly. Skipping."
+            )
+            return
+
+        email = find_email_on_page(response.text)
+
+        # Attempt to visit subpages if no email found on main page
+        if not email:
+            subpages = ["impressum", "impressum.html", "kontakt", "kontakt.html"]
+            for subpage in subpages:
+                subpage_url = f"{url.rstrip('/')}/{subpage}"
+                try:
+                    sub_response = requests.get(
+                        subpage_url,
+                        headers={"User-Agent": UserAgent().random},
+                        timeout=WAIT_TIMEOUT,
+                    )
+                    logging.info(f"Visiting subpage: {subpage_url}")
+                    email = find_email_on_page(sub_response.text)
+                    if email:
+                        break
+                except requests.RequestException as e:
+                    logging.error(f"Error visiting subpage {subpage_url}: {e}")
+
+        if email:
+            logging.info(f"Email found for {company_title}: {email}")
             check_and_store_email(email, company_title, industry, url)
         else:
             logging.info(f"No email address found for: {company_title}")
 
-    except concurrent.futures.TimeoutError:
-        logging.error(f"Timeout occurred while processing {url}. Skipping.")
-    except WebDriverException as e:
-        logging.error(f"Error visiting website {url}: {e}", exc_info=True)
-    finally:
-        logging.debug("Quitting WebDriver.")
-        driver.quit()
+    except requests.RequestException as e:
+        logging.error(f"Error visiting website {url}: {e}")
 
 
 def get_base_name(url):
@@ -477,9 +500,7 @@ def scrape_industry(industry):
                         f"Found {len(new_company_urls)} new URLs for {industry}."
                     )
                     futures = [
-                        executor.submit(
-                            visit_page_and_find_email, url, title, industry, timeout=15
-                        )
+                        executor.submit(visit_page_and_find_email, url, title, industry)
                         for url, title in new_company_urls
                     ]
                     for future in as_completed(futures):
