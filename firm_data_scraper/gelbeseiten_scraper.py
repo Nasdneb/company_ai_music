@@ -5,6 +5,7 @@ import re
 import os
 import random
 import requests
+from urllib.parse import urlparse
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
@@ -329,18 +330,31 @@ def visit_page_and_find_email(url, company_title, industry, timeout=15):
         driver.quit()
 
 
+def get_base_domain(url):
+    """Extracts the base domain from a URL."""
+    parsed_url = urlparse(url)
+    return parsed_url.netloc  # Returns the domain, e.g., 'www.dvag.de'
+
+
 def process_company_page(driver, url, company_title, industry):
     try:
+        # Extract the base domain of the initial URL
+        initial_base_domain = get_base_domain(url)
+
+        # Try visiting the main URL
         driver.get(url)
         logging.info(f"Visiting company website: {url}")
         WebDriverWait(driver, WAIT_TIMEOUT).until(
             EC.presence_of_element_located((By.TAG_NAME, "body"))
         )
 
-        # Check if the URL has changed (redirect detected)
-        if driver.current_url != url:
-            logging.warning(f"Redirected from {url} to {driver.current_url}. Skipping.")
-            return  # Skip further processing if redirected
+        # Check if the base domain of the URL has changed (redirect detected)
+        current_base_domain = get_base_domain(driver.current_url)
+        if current_base_domain != initial_base_domain:
+            logging.warning(
+                f"Redirected from {url} to {driver.current_url}. Base domain changed. Skipping."
+            )
+            return  # Skip further processing if redirected to a different base domain
 
         email = find_email_on_page(driver.page_source)
 
