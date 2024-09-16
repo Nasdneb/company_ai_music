@@ -262,6 +262,7 @@ def find_email_on_page(page_source):
     return valid_emails[0] if valid_emails else None
 
 
+# Angepasste clean_email Funktion
 def clean_email(email):
     email = re.sub(r"\s*\(at\)\s*", "@", email, flags=re.IGNORECASE)
     email = re.sub(r"\s*\[at\]\s*", "@", email, flags=re.IGNORECASE)
@@ -269,6 +270,7 @@ def clean_email(email):
     email = re.sub(r"\s*\(dot\)\s*", ".", email, flags=re.IGNORECASE)
     email = re.sub(r"\s*\[dot\]\s*", ".", email, flags=re.IGNORECASE)
     email = re.sub(r"\s+dot\s+", ".", email, flags=re.IGNORECASE)
+    email = re.sub(r"^%20", "", email)  # Entfernt %20 am Anfang der E-Mail
     return email.strip()
 
 
@@ -414,7 +416,7 @@ def process_industry(industry):
 
 
 def main():
-    cpu_count = min(multiprocessing.cpu_count(), 8)
+    cpu_count = min(multiprocessing.cpu_count(), 10)
     logging.info(f"Number of CPU cores: {cpu_count}")
 
     try:

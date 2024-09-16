@@ -75,7 +75,7 @@ def fetch_emails_from_dynamodb():
 
 def filter_emails():
     """
-    Filtert E-Mails aus der DynamoDB-Tabelle und gibt gefilterte E-Mails zurück.
+    Filtert E-Mails aus der DynamoDB-Tabelle und gibt gefilterte E-Mails und die zugehörigen URLs zurück.
     """
     items = fetch_emails_from_dynamodb()
     filtered_emails = []
@@ -83,10 +83,14 @@ def filter_emails():
     # Gehe durch alle Einträge und prüfe die E-Mails
     for item in items:
         email = item.get("email")
+        url = item.get("url")  # Nimm die URL aus dem Eintrag
         if email and not is_email_filtered(email):
-            filtered_emails.append(email)
+            filtered_emails.append({"email": email, "url": url})
 
-    print(f"Gefilterte E-Mails: {filtered_emails}")
+    # Ausgabe der gefilterten E-Mails mit den zugehörigen URLs
+    for entry in filtered_emails:
+        print(f"Gefilterte E-Mail: {entry['email']} | URL: {entry['url']}")
+
     print(f"Anzahl gefilterter E-Mails: {len(filtered_emails)}")
 
     return filtered_emails
