@@ -30,6 +30,12 @@ from selenium_stealth import stealth
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.keys import Keys
 import concurrent.futures
+from selenium.common.exceptions import (
+    TimeoutException,
+    WebDriverException,
+    NoSuchElementException,
+    StaleElementReferenceException,
+)
 
 
 # Logging-Konfiguration
@@ -202,14 +208,16 @@ def should_exclude_company(company_title, industry):
 
 def extract_new_company_urls(driver, visited_urls, last_entry_count):
     try:
+        # Wait explicitly for the entries to be loaded
         WebDriverWait(driver, 10).until(
-            EC.presence_of_element_located(
+            EC.presence_of_all_elements_located(
                 (
                     By.CSS_SELECTOR,
-                    f"article.mod-Treffer:nth-child({last_entry_count + 1})",
+                    f"article.mod-Treffer:nth-child(n+{last_entry_count + 1})",
                 )
             )
         )
+
         new_entries = driver.find_elements(
             By.CSS_SELECTOR, f"article.mod-Treffer:nth-child(n+{last_entry_count + 1})"
         )
@@ -235,11 +243,24 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
                             logging.info(
                                 f"New URL found: {website_url} - {company_title}"
                             )
+            except (NoSuchElementException, StaleElementReferenceException) as e:
+                logging.error(
+                    f"Error processing entry element: {str(e)}", exc_info=True
+                )
             except Exception as e:
-                logging.error(f"Error processing entry: {str(e)}", exc_info=True)
+                logging.error(
+                    f"Unexpected error processing entry: {str(e)}", exc_info=True
+                )
+
         return new_company_urls, last_entry_count + len(new_entries)
+    except TimeoutException:
+        logging.error(f"Timeout while waiting for new company entries to load.")
+        return [], last_entry_count
+    except WebDriverException as e:
+        logging.error(f"WebDriver error extracting new URLs: {str(e)}", exc_info=True)
+        return [], last_entry_count
     except Exception as e:
-        logging.error(f"Error extracting new URLs: {str(e)}")
+        logging.error(f"Unexpected error extracting new URLs: {str(e)}", exc_info=True)
         return [], last_entry_count
 
 
