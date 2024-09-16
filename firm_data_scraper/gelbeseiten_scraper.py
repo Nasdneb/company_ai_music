@@ -330,17 +330,25 @@ def visit_page_and_find_email(url, company_title, industry, timeout=15):
         driver.quit()
 
 
-def get_base_domain(url):
-    """Extracts the base domain from a URL."""
+def get_base_name(url):
+    """Extracts the base name from the domain, removing 'www.' and TLD."""
     parsed_url = urlparse(url)
-    return parsed_url.netloc  # Returns the domain, e.g., 'www.dvag.de'
+    domain = parsed_url.netloc.replace("www.", "")  # Remove 'www.' if present
+    # Split domain by dots and take only the relevant part (base name)
+    parts = domain.split(".")
+    base_name = parts[0] if parts else domain
+    return base_name
+
+
+def is_acceptable_redirect(initial_url, current_url):
+    """Checks if the redirect is acceptable based on base name presence."""
+    initial_base_name = get_base_name(initial_url)
+    current_base_name = get_base_name(current_url)
+    return initial_base_name in current_base_name  # Check if base name is still present
 
 
 def process_company_page(driver, url, company_title, industry):
     try:
-        # Extract the base domain of the initial URL
-        initial_base_domain = get_base_domain(url)
-
         # Try visiting the main URL
         driver.get(url)
         logging.info(f"Visiting company website: {url}")
@@ -348,13 +356,12 @@ def process_company_page(driver, url, company_title, industry):
             EC.presence_of_element_located((By.TAG_NAME, "body"))
         )
 
-        # Check if the base domain of the URL has changed (redirect detected)
-        current_base_domain = get_base_domain(driver.current_url)
-        if current_base_domain != initial_base_domain:
+        # Check if the redirect is acceptable
+        if not is_acceptable_redirect(url, driver.current_url):
             logging.warning(
-                f"Redirected from {url} to {driver.current_url}. Base domain changed. Skipping."
+                f"Redirected from {url} to {driver.current_url}. Base name changed significantly. Skipping."
             )
-            return  # Skip further processing if redirected to a different base domain
+            return  # Skip further processing if redirected to an unacceptable domain
 
         email = find_email_on_page(driver.page_source)
 
