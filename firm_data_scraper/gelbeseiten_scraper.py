@@ -18,14 +18,17 @@ import threading
 import boto3
 import json
 import hashlib
-
-# multiprocessing wird nicht mehr für mehrere Industrien verwendet
+from fake_useragent import UserAgent
 from functools import partial
 from models.customer_info import CustomerInfo
 from threading import Lock
 import unicodedata
 import email_filter
-import argparse  # Neu hinzugefügt
+import argparse
+from selenium_stealth import stealth
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -154,6 +157,17 @@ def initialize_driver(use_proxy=False):
             )
             return None  # Frühzeitiges Beenden, falls die Erweiterung nicht geladen werden kann
 
+        # Generate a random User-Agent using fake-useragent
+    ua = UserAgent()
+    user_agent = ua.random
+    chrome_options.add_argument(f"user-agent={user_agent}")
+
+    # Additional options to avoid detection
+    chrome_options.add_argument("--disable-blink-features=AutomationControlled")
+    chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
+    chrome_options.add_experimental_option("useAutomationExtension", False)
+
+    chrome_options.add_argument("referer=https://www.google.com/")
     chrome_options.add_argument("--headless=new")
     chrome_options.add_argument("--disable-gpu")
     chrome_options.add_argument("--no-sandbox")
@@ -167,6 +181,18 @@ def initialize_driver(use_proxy=False):
         "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints"
     )
 
+    # Apply Selenium Stealth settings specific for a German profile
+    stealth(
+        driver,
+        languages=["de-DE", "de"],
+        vendor="Google Inc.",
+        platform="Win64",  # Common platform for Windows users in Germany
+        webgl_vendor="Intel Inc.",
+        renderer="Intel Iris OpenGL Engine",
+        fix_hairline=True,
+    )
+    driver.set_window_size(1080, 800)  # set the size of the window
+
     try:
         driver = webdriver.Chrome(
             service=Service(ChromeDriverManager().install()), options=chrome_options
@@ -175,6 +201,22 @@ def initialize_driver(use_proxy=False):
     except Exception as e:
         logging.error(f"Fehler beim Initialisieren des ChromeDrivers: {e}")
         return None
+
+
+# Function to simulate human-like behavior with random waits between 1 to 2 seconds
+def simulate_human_behavior(driver):
+
+    # Simulate mouse movement
+    element = driver.find_element(By.TAG_NAME, "body")
+    action = ActionChains(driver)
+    action.move_to_element_with_offset(
+        element, random.randint(0, 100), random.randint(0, 100)
+    ).perform()
+
+    # Simulate scrolling with random delays
+    for _ in range(random.randint(1, 3)):
+        driver.find_element(By.TAG_NAME, "body").send_keys(Keys.PAGE_DOWN)
+        time.sleep(random.uniform(0, 1))
 
 
 def should_exclude_company(company_title, industry):
@@ -239,7 +281,7 @@ def load_more_entries(driver):
         )
         driver.execute_script("arguments[0].click();", load_more_button)
         logging.info("Weitere Einträge geladen.")
-        time.sleep(2)
+        time.sleep(random.uniform(1, 2))
         return True
     except Exception:
         logging.info(
@@ -388,6 +430,7 @@ def scrape_industry(industry):
         with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
             while True:
                 time.sleep(0.5)
+                simulate_human_behavior(driver)
                 new_company_urls, entry_count = extract_new_company_urls(
                     driver, visited_urls, entry_count
                 )
