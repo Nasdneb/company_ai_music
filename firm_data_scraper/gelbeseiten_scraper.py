@@ -18,12 +18,14 @@ import threading
 import boto3
 import json
 import hashlib
-import multiprocessing
+
+# multiprocessing wird nicht mehr für mehrere Industrien verwendet
 from functools import partial
 from models.customer_info import CustomerInfo
 from threading import Lock
 import unicodedata
 import email_filter
+import argparse  # Neu hinzugefügt
 
 # Logging-Konfiguration
 logging.basicConfig(
@@ -56,7 +58,7 @@ table = dynamodb.Table(config["dynamodb_table_name"])
 
 MAX_THREADS = config["max_threads"]
 WAIT_TIMEOUT = config["wait_timeout"]
-INDUSTRIES = config["industries"]
+# INDUSTRIES = config["industries"]  # Nicht mehr benötigt
 UNWANTED_EMAIL_KEYWORDS = config["unwanted_email_keywords"]
 PROXY_CONFIG = config["proxy_config"]
 DEBUG = config.get("debug", False)
@@ -198,6 +200,7 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
         new_entries = driver.find_elements(
             By.CSS_SELECTOR, f"article.mod-Treffer:nth-child(n+{last_entry_count + 1})"
         )
+
         new_company_urls = []
         for element in new_entries:
             try:
@@ -298,6 +301,14 @@ def visit_page_and_find_email(url, company_title, industry):
         logging.info(
             f"Unternehmen ausgeschlossen: {company_title} (Branche: {industry})"
         )
+        return
+
+    # Testen ob es Firma schon gibt
+    # Prüfe, ob die Firma bereits in der Tabelle existiert
+    company_id = generate_company_id(url)
+    response = table.get_item(Key={"company_id": company_id})
+    if "Item" in response:
+        logging.info(f"Firma bereits vorhanden: {company_title}")
         return
 
     driver = initialize_driver()  # Erstelle einen neuen Driver für jede Aufgabe
@@ -416,18 +427,21 @@ def process_industry(industry):
 
 
 def main():
-    cpu_count = min(multiprocessing.cpu_count(), 10)
-    logging.info(f"Number of CPU cores: {cpu_count}")
+    parser = argparse.ArgumentParser(description="Scrape data for a given industry.")
+    parser.add_argument("industry", type=str, help="Name of the industry to scrape")
+    args = parser.parse_args()
+
+    industry = args.industry
+
+    logging.info(f"Starting scraping for industry: {industry}")
 
     try:
         if DEBUG:
             # Im Debug-Modus sequentiell ausführen
-            for industry in INDUSTRIES:
-                process_industry(industry)
+            process_industry(industry)
         else:
-            # Normaler Multiprocessing-Modus
-            with multiprocessing.Pool(processes=cpu_count) as pool:
-                pool.map(process_industry, INDUSTRIES)
+            # Im normalen Modus die Industrie verarbeiten
+            process_industry(industry)
     except Exception as e:
         logging.error(f"Fehler während des Scrapings: {e}")
     finally:
