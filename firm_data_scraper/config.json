@@ -102,6 +102,15 @@
             "Booking.com",
             "Lufthansa City Center",
             "Hapag-Lloyd"
+        ],
+        "Backwaren": [
+            "Aldi",
+            "Edeka",
+            "Famila",
+            "Lidl",
+            "Penny",
+            "Rewe",
+            "Marktkauf"
         ]
     }
 }

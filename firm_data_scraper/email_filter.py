@@ -1,5 +1,6 @@
 import re
 import boto3
+from boto3.dynamodb.conditions import Attr
 
 # DynamoDB client initialisieren
 dynamodb = boto3.resource("dynamodb")
@@ -81,6 +82,28 @@ def fetch_emails_from_dynamodb():
             break
 
     return items
+
+
+def count_items_with_company_title(table_name, company_title):
+    # Erstelle eine DynamoDB Ressource
+    dynamodb = boto3.resource("dynamodb")
+    table = dynamodb.Table(table_name)
+
+    # Scan die Tabelle mit einem Filter für company_title
+    response = table.scan(FilterExpression=Attr("company_title").eq(company_title))
+
+    # Anzahl der gefundenen Items
+    count = response["Count"]
+
+    # Überprüfe auf paginierte Ergebnisse (wenn mehr als 1 MB Daten)
+    while "LastEvaluatedKey" in response:
+        response = table.scan(
+            FilterExpression=Attr("company_title").eq(company_title),
+            ExclusiveStartKey=response["LastEvaluatedKey"],
+        )
+        count += response["Count"]
+
+    return count
 
 
 def filter_emails():
