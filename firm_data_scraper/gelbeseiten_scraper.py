@@ -565,18 +565,32 @@ def scrape_industry_wrapper(industry):
 
 
 def main():
+
+    # Set up argument parsing
+    parser = argparse.ArgumentParser(description="Scrape data for given industries.")
+    parser.add_argument(
+        "industries",
+        type=str,
+        nargs="+",  # Accept multiple industries as arguments
+        help="List of industries to scrape",
+    )
+    args = parser.parse_args()
+
+    # Use the industries provided as command-line arguments
+    industries = args.industries
+
     # Determine the number of processes to run based on available CPU cores
-    num_processes = min(len(INDUSTRIES), cpu_count())
+    num_processes = min(len(industries), cpu_count())
 
     if DEBUG:
-        scrape_industry_wrapper(INDUSTRIES[0])
+        scrape_industry_wrapper(industries[0])
     else:
         logging.info(
-            f"Starting multiprocessing scraping for industries: {', '.join(INDUSTRIES)}"
+            f"Starting multiprocessing scraping for industries: {', '.join(industries)}"
         )
         # Create a pool of processes
         with Pool(processes=num_processes) as pool:
-            pool.map(scrape_industry_wrapper, INDUSTRIES)
+            pool.map(scrape_industry_wrapper, industries)
 
     logging.info("All industries have been processed.")
 
