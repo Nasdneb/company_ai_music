@@ -43,36 +43,17 @@ from selenium.common.exceptions import (
     WebDriverException,
     NoSuchWindowException,
 )
+import signal
+import sys
 
 gc.collect()
 
 
-# Logging-Konfiguration
+# Logger einrichten
 logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
+    format="%(asctime)s - PID: %(process)d - %(levelname)s - %(message)s",
+    level=logging.INFO,
 )
-
-
-def get_instance_id():
-    try:
-        response = requests.get(
-            "http://169.254.169.254/latest/meta-data/instance-id", timeout=2
-        )
-        return response.text
-    except requests.RequestException:
-        logging.error(
-            "Fehler beim Abrufen der Instanz-ID. Läuft das Skript auf einer EC2-Instanz?"
-        )
-        return None
-
-
-def stop_ec2_instance():
-    instance_id = get_instance_id()
-    if not instance_id:
-        logging.warning(
-            "Keine EC2-Instanz-ID gefunden. Die Instanz wird nicht gestoppt."
-        )
-        return
 
 
 def normalize_industry_name(industry):
