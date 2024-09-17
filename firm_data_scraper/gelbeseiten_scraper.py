@@ -38,6 +38,11 @@ from selenium.common.exceptions import (
 )
 from multiprocessing import Pool, cpu_count
 import gc
+from selenium.common.exceptions import (
+    TimeoutException,
+    WebDriverException,
+    NoSuchWindowException,
+)
 
 gc.collect()
 
@@ -101,6 +106,7 @@ WAIT_TIMEOUT = config["wait_timeout"]
 UNWANTED_EMAIL_KEYWORDS = config["unwanted_email_keywords"]
 PROXY_CONFIG = config["proxy_config"]
 DEBUG = config.get("debug", False)
+INDUSTRIES = config.get("industries")
 EXCLUDED_FRANCHISES = config["excluded_franchises"]
 
 # Basisverzeichnis für die Fortschrittsdateien
@@ -193,7 +199,9 @@ def initialize_driver(use_proxy=False):
         )
         if use_proxy:
             driver.set_window_size(1080, 800)
-            driver.set_page_load_timeout(10)  # Set a page load timeout of 10 seconds
+            driver.set_page_load_timeout(
+                WAIT_TIMEOUT
+            )  # Set a page load timeout of 10 seconds
             driver.delete_all_cookies()
             stealth(
                 driver,
@@ -218,7 +226,7 @@ def should_exclude_company(company_title, industry):
     )
 
 
-def extract_new_company_urls(driver, visited_urls, last_entry_count):
+def extract_new_company_urls(driver):
     try:
         # Wait explicitly for the entries to be loaded
         WebDriverWait(driver, WAIT_TIMEOUT).until(
@@ -244,15 +252,11 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
                     )
                     if encoded_url:
                         website_url = base64.b64decode(encoded_url).decode("utf-8")
-                        if website_url not in visited_urls:
-                            company_title = element.find_element(
-                                By.CSS_SELECTOR, "h2.mod-Treffer__name"
-                            ).text.strip()
-                            new_company_urls.append((website_url, company_title))
-                            visited_urls.add(website_url)
-                            logging.info(
-                                f"New URL found: {website_url} - {company_title}"
-                            )
+                        company_title = element.find_element(
+                            By.CSS_SELECTOR, "h2.mod-Treffer__name"
+                        ).text.strip()
+                        new_company_urls.append((website_url, company_title))
+                        logging.info(f"New URL found: {website_url} - {company_title}")
 
             except (NoSuchElementException, StaleElementReferenceException) as e:
                 logging.error(
@@ -262,17 +266,16 @@ def extract_new_company_urls(driver, visited_urls, last_entry_count):
                 logging.error(
                     f"Unexpected error processing entry: {str(e)}", exc_info=True
                 )
-
-        return new_company_urls, last_entry_count + len(new_entries)
+        return new_company_urls, len(new_entries)
     except TimeoutException:
         logging.error(f"Timeout while waiting for new company entries to load.")
-        return [], last_entry_count
+        return [], 0
     except WebDriverException as e:
         logging.error(f"WebDriver error extracting new URLs: {str(e)}", exc_info=True)
-        return [], last_entry_count
+        return [], 0
     except Exception as e:
         logging.error(f"Unexpected error extracting new URLs: {str(e)}", exc_info=True)
-        return [], last_entry_count
+        return [], 0
 
 
 def remove_all_processed_entries(driver):
@@ -494,7 +497,6 @@ def scrape_industry(industry):
     entry_count = progress["entry_count"]
     last_loaded_page = progress["last_loaded_page"]
 
-    visited_urls = set()
     driver = initialize_driver(use_proxy=True)
     if not driver:
         logging.error("Failed to initialize WebDriver for industry scraping.")
@@ -518,9 +520,8 @@ def scrape_industry(industry):
             while True:
                 time.sleep(0.5)
                 simulate_human_behavior(driver)
-                new_company_urls, entry_count = extract_new_company_urls(
-                    driver, visited_urls, entry_count
-                )
+                new_company_urls, entry_count = extract_new_company_urls(driver)
+                update_progress(progress, entry_count, 0)
                 if new_company_urls:
                     logging.info(
                         f"Found {len(new_company_urls)} new URLs for {industry}."
@@ -532,7 +533,6 @@ def scrape_industry(industry):
                     for future in as_completed(futures):
                         try:
                             future.result()
-                            update_progress(progress, 1, 0)
                         except Exception as exc:
                             logging.error(
                                 f"Error processing company: {exc}", exc_info=True
@@ -546,7 +546,7 @@ def scrape_industry(industry):
                     logging.info(f"No more entries available for {industry}.")
                     break
     finally:
-        logging.debug("Quitting WebDriver after scraping industry.")
+        logging.debug(f"Quitting WebDriver after scraping industry {industry}")
         driver.quit()
         save_progress(industry, progress)
 
@@ -565,31 +565,18 @@ def scrape_industry_wrapper(industry):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Scrape data for given industries.")
-    parser.add_argument(
-        "industries",
-        type=str,
-        nargs="+",  # This allows one or more arguments to be captured in a list
-        help="Names of the industries to scrape, separated by space",
-    )
-    args = parser.parse_args()
-
-    industries = args.industries
-
     logging.info(
-        f"Starting multiprocessing scraping for industries: {', '.join(industries)}"
+        f"Starting multiprocessing scraping for industries: {', '.join(INDUSTRIES)}"
     )
 
     # Determine the number of processes to run based on available CPU cores
-    num_processes = min(len(industries), cpu_count())
+    num_processes = min(len(INDUSTRIES), cpu_count())
 
     # Create a pool of processes
     with Pool(processes=num_processes) as pool:
-        pool.map(scrape_industry_wrapper, industries)
+        pool.map(scrape_industry_wrapper, INDUSTRIES)
 
     logging.info("All industries have been processed.")
-    if not DEBUG:
-        stop_ec2_instance()
 
 
 if __name__ == "__main__":
