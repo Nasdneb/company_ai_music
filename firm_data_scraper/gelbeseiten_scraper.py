@@ -565,16 +565,18 @@ def scrape_industry_wrapper(industry):
 
 
 def main():
-    logging.info(
-        f"Starting multiprocessing scraping for industries: {', '.join(INDUSTRIES)}"
-    )
-
     # Determine the number of processes to run based on available CPU cores
     num_processes = min(len(INDUSTRIES), cpu_count())
 
-    # Create a pool of processes
-    with Pool(processes=num_processes) as pool:
-        pool.map(scrape_industry_wrapper, INDUSTRIES)
+    if DEBUG:
+        scrape_industry_wrapper(INDUSTRIES[0])
+    else:
+        logging.info(
+            f"Starting multiprocessing scraping for industries: {', '.join(INDUSTRIES)}"
+        )
+        # Create a pool of processes
+        with Pool(processes=num_processes) as pool:
+            pool.map(scrape_industry_wrapper, INDUSTRIES)
 
     logging.info("All industries have been processed.")
 
