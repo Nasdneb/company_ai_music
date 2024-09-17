@@ -145,7 +145,7 @@ def save_progress(industry, progress):
 def update_progress(progress, entries_increment, page_increment):
     progress["entry_count"] += entries_increment
     progress["last_loaded_page"] += page_increment
-    if progress["entry_count"] % 10 == 0:
+    if page_increment > 0:
         save_progress(progress["industry"], progress)
 
 
