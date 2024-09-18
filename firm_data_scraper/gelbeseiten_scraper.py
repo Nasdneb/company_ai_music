@@ -138,14 +138,31 @@ def normalize_string(s):
     return re.sub(r"\W+", "", s).lower()
 
 
-def should_exclude_company(company_title):
-    """Überprüft, ob der Firmenname zu den ausgeschlossenen Franchises gehört."""
+import re
+
+
+def normalize_string(s):
+    """Entfernt alle nicht-alphanumerischen Zeichen (außer Leerzeichen) und konvertiert in Kleinbuchstaben."""
+    return re.sub(r"[^\w\s]", "", s).lower()
+
+
+def should_exclude_company(company_title, industry):
+    """Überprüft, ob der Firmenname zu den ausgeschlossenen Franchises in der angegebenen Industrie gehört."""
+
+    # Normalisieren des Firmennamens und auf Kleinbuchstaben setzen
     normalized_company_title = normalize_string(company_title)
-    excluded_companies = EXCLUDED_FRANCHISES
-    return any(
-        normalize_string(franchise) in normalized_company_title
-        for franchise in excluded_companies
-    )
+
+    # Prüfen, ob der Firmenname einem der ausgeschlossenen Franchise-Namen entspricht
+    for franchise in EXCLUDED_FRANCHISES:
+        normalized_franchise = normalize_string(franchise)
+
+        # Verwende Wortgrenzen, um sicherzustellen, dass nur ganze Wörter verglichen werden
+        if re.search(rf"\b{normalized_franchise}\b", normalized_company_title):
+            logging.info(f"Excluded company: {company_title} (Industry: {industry})")
+            return True
+
+    # Keine Übereinstimmung, Firma wird nicht ausgeschlossen
+    return False
 
 
 def extract_new_company_urls(page, visited_urls):
@@ -271,7 +288,7 @@ def accept_cookies_if_present(page):
 
 
 def visit_page_and_find_email(url, company_title, industry):
-    if should_exclude_company(company_title):
+    if should_exclude_company(company_title, industry):
         logging.info(f"Excluded company: {company_title} (Industry: {industry})")
         return
 
