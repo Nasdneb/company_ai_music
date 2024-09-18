@@ -245,7 +245,7 @@ def load_more_entries(page):
         load_more_button = page.query_selector("#mod-LoadMore--button")
         load_more_button.click()
         logging.info("Loaded more entries.")
-        time.sleep(random.uniform(1, 2))
+        time.sleep(random.uniform(1, 3))
         return True
     except Exception as e:
         logging.error(f"Error clicking 'Load More' button: {e}", exc_info=True)
@@ -421,6 +421,7 @@ def simulate_human_behavior(page):
     page.mouse.move(random.randint(0, 100), random.randint(0, 100))
     for _ in range(random.randint(1, 3)):
         page.keyboard.press("PageDown")
+        time.sleep(random.uniform(1, 2))
 
 
 def stealth_mode(page):
@@ -543,20 +544,20 @@ def scrape_industry_wrapper(industry):
 
 
 def main():
-    # Set up argument parsing
+    # Argumente für die Branchen, die gescrapt werden sollen
     parser = argparse.ArgumentParser(description="Scrape data for given industries.")
     parser.add_argument(
         "industries",
         type=str,
-        nargs="+",  # Accept multiple industries as arguments
+        nargs="+",  # Akzeptiere mehrere Branchen als Argumente
         help="List of industries to scrape",
     )
     args = parser.parse_args()
 
-    # Use the industries provided as command-line arguments
+    # Verwendet die Branchen, die als Kommandozeilenargumente übergeben wurden
     industries = args.industries
 
-    # Determine the number of processes to run based on available CPU cores
+    # Bestimmt die Anzahl der Prozesse basierend auf den verfügbaren CPU-Kernen
     num_processes = min(len(industries), cpu_count())
 
     if DEBUG:
@@ -565,9 +566,23 @@ def main():
         logging.info(
             f"Starting multiprocessing scraping for industries: {', '.join(industries)}"
         )
-        # Create a pool of processes
+
         with Pool(processes=num_processes) as pool:
-            pool.map(scrape_industry_wrapper, industries)
+            # Starte jeden Prozess zufällig verzögert
+            for industry in industries:
+                # Füge eine zufällige Verzögerung von 30 bis 60 Sekunden ein
+                delay = random.uniform(30, 60)
+                logging.info(
+                    f"Waiting for {delay:.2f} seconds before starting scraping for {industry}."
+                )
+                time.sleep(delay)
+
+                # Starte den Scraping-Prozess für die Branche
+                pool.apply_async(scrape_industry_wrapper, (industry,))
+
+            # Warte auf das Ende aller Prozesse
+            pool.close()
+            pool.join()
 
     logging.info("All industries have been processed.")
 
