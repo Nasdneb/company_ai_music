@@ -1,5 +1,5 @@
 {
-    "debug": false,
+    "debug": true,
     "progress_filepath": "firm_data_scraper/progress",
     "dynamodb_table_name": "company_info",
     "gelbeseiten_progress": "gelbeseiten_progress",
@@ -104,6 +104,7 @@
         "Rewe",
         "Marktkauf",
         "Netto",
+        "Nahkauf",
         "Takko",
         "KiK",
         "C&A",
@@ -156,6 +157,7 @@
         "Conforama",
         "Massivum",
         "Fashion For Home",
-        "Maisons du Monde"
+        "Maisons du Monde",
+        "Jysk"
     ]
 }

@@ -167,6 +167,11 @@ def should_exclude_company(company_title, industry):
 
 def extract_new_company_urls(page, visited_urls, industry):
     try:
+        # Warte auf das Laden der Einträge
+        page.wait_for_selector(
+            "article.mod-Treffer", timeout=10000
+        )  # 10 Sekunden Timeout
+
         new_entries = page.query_selector_all("article.mod-Treffer")
         logging.info(f"{len(new_entries)} entries loaded")
 
@@ -446,7 +451,7 @@ def scrape_industry(industry):
                 time.sleep(0.5)
                 simulate_human_behavior(page)
                 new_company_urls, entry_count = extract_new_company_urls(
-                    page, visited_urls
+                    page, visited_urls, industry
                 )
                 update_progress(progress, entry_count, 0)
                 if new_company_urls:
