@@ -165,7 +165,7 @@ def should_exclude_company(company_title, industry):
     return False
 
 
-def extract_new_company_urls(page, visited_urls):
+def extract_new_company_urls(page, visited_urls, industry):
     try:
         new_entries = page.query_selector_all("article.mod-Treffer")
         logging.info(f"{len(new_entries)} entries loaded")
@@ -173,6 +173,18 @@ def extract_new_company_urls(page, visited_urls):
         new_company_urls = []
         for element in new_entries:
             try:
+                # Den Firmennamen aus dem aktuellen Element extrahieren
+                company_title = (
+                    element.query_selector("h2.mod-Treffer__name").inner_text().strip()
+                )
+
+                # Prüfung, ob das Unternehmen ausgeschlossen werden soll
+                if should_exclude_company(company_title, industry):
+                    logging.info(
+                        f"Excluded company: {company_title} (Industry: {industry})"
+                    )
+                    continue  # Überspringe dieses Unternehmen und fahre mit dem nächsten fort
+
                 website_button_element = element.query_selector(
                     "span.mod-WebseiteKompakt__text"
                 )
@@ -182,11 +194,6 @@ def extract_new_company_urls(page, visited_urls):
                     )
                     if encoded_url:
                         website_url = base64.b64decode(encoded_url).decode("utf-8")
-                        company_title = (
-                            element.query_selector("h2.mod-Treffer__name")
-                            .inner_text()
-                            .strip()
-                        )
                         if website_url not in visited_urls:
                             new_company_urls.append((website_url, company_title))
                             visited_urls.add(website_url)
@@ -288,9 +295,6 @@ def accept_cookies_if_present(page):
 
 
 def visit_page_and_find_email(url, company_title, industry):
-    if should_exclude_company(company_title, industry):
-        logging.info(f"Excluded company: {company_title} (Industry: {industry})")
-        return
 
     company_id = generate_company_id(url)
     response = table.get_item(Key={"company_id": company_id})
