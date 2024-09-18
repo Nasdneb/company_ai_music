@@ -239,7 +239,7 @@ def load_more_entries(page):
         load_more_button = page.query_selector("#mod-LoadMore--button")
         load_more_button.click()
         logging.info("Loaded more entries.")
-        time.sleep(random.uniform(1, 2))
+        time.sleep(random.uniform(0, 1))
         return True
     except Exception as e:
         logging.error(f"Error clicking 'Load More' button: {e}", exc_info=True)
@@ -415,7 +415,6 @@ def simulate_human_behavior(page):
     page.mouse.move(random.randint(0, 100), random.randint(0, 100))
     for _ in range(random.randint(1, 3)):
         page.keyboard.press("PageDown")
-        time.sleep(random.uniform(0, 1))
 
 
 def scrape_industry(industry):
@@ -448,7 +447,6 @@ def scrape_industry(industry):
 
         with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
             while True:
-                time.sleep(0.5)
                 simulate_human_behavior(page)
                 new_company_urls, entry_count = extract_new_company_urls(
                     page, visited_urls, industry
