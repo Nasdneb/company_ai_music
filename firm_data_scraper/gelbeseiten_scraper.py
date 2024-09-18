@@ -6,47 +6,20 @@ import os
 import random
 import requests
 from urllib.parse import urlparse
-from selenium import webdriver
-from selenium.webdriver.chrome.service import Service
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support.ui import WebDriverWait
-from selenium.webdriver.support import expected_conditions as EC
-from selenium.common.exceptions import WebDriverException, TimeoutException
-from webdriver_manager.chrome import ChromeDriverManager
+from playwright.sync_api import sync_playwright
 from extension import proxies
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import threading
+from threading import Lock
 import boto3
 import json
 import hashlib
 from fake_useragent import UserAgent
-from functools import partial
 from models.customer_info import CustomerInfo
-from threading import Lock
 import unicodedata
 import email_filter
 import argparse
-from selenium_stealth import stealth
-from selenium.webdriver.common.action_chains import ActionChains
-from selenium.webdriver.common.keys import Keys
-import concurrent.futures
-from selenium.common.exceptions import (
-    TimeoutException,
-    WebDriverException,
-    NoSuchElementException,
-    StaleElementReferenceException,
-)
-from multiprocessing import Pool, cpu_count
 import gc
-from selenium.common.exceptions import (
-    TimeoutException,
-    WebDriverException,
-    NoSuchWindowException,
-)
-import signal
-import sys
-
-gc.collect()
+from multiprocessing import Pool, cpu_count
 
 
 # Logger einrichten
@@ -130,165 +103,116 @@ def update_progress(progress, entries_increment, page_increment):
         save_progress(progress["industry"], progress)
 
 
-def initialize_driver(use_proxy=False):
-    logging.info("Initializing WebDriver.")
-    chrome_options = webdriver.ChromeOptions()
-
-    proxies_extension = None
-
-    if use_proxy:
-        logging.debug("Using proxy configuration.")
-        proxies_extension = proxies(
-            PROXY_CONFIG["username"],
-            PROXY_CONFIG["password"],
-            PROXY_CONFIG["endpoint"],
-            PROXY_CONFIG["port"],
-        )
-
-        if proxies_extension and os.path.exists(proxies_extension):
-            logging.info(f"Loaded proxy extension: {proxies_extension}")
-            chrome_options.add_extension(proxies_extension)
-        else:
-            logging.error("Failed to load proxy extension. Check proxy configuration.")
-            return None
-
-        ua = UserAgent()
-        user_agent = ua.random
-        chrome_options.add_argument(f"user-agent={user_agent}")
+def initialize_browser():
+    logging.info("Initializing Playwright browser.")
+    playwright = sync_playwright().start()
+    browser_args = [
+        "--disable-blink-features=AutomationControlled",
+        "--disable-gpu",
+        "--disable-cache",
+        "--no-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-images",
+        "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints",
+    ]
 
     # Additional anti-detection options
-    chrome_options.add_argument("--disable-blink-features=AutomationControlled")
-    chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
-    chrome_options.add_experimental_option("useAutomationExtension", False)
-    chrome_options.add_argument("referer=https://www.google.com/")
-    chrome_options.add_argument("--headless=new")
-    chrome_options.add_argument("--disable-gpu")
-    chrome_options.add_argument("--disable-cache")
-    chrome_options.add_argument("--no-sandbox")
-    chrome_options.add_argument("--disable-dev-shm-usage")
-    chrome_options.add_argument("--disable-images")
-    chrome_options.add_argument(
-        "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints"
+    browser = playwright.chromium.launch(
+        headless=True,
+        args=browser_args,
+        proxy=(
+            {
+                "server": f"https://{PROXY_CONFIG['endpoint']}:{PROXY_CONFIG['port']}",
+                "username": PROXY_CONFIG["username"],
+                "password": PROXY_CONFIG["password"],
+            }
+        ),
     )
-    chrome_options.add_experimental_option(
-        "prefs", {"profile.managed_default_content_settings.images": 2}
-    )
-
-    try:
-        driver = webdriver.Chrome(
-            service=Service(ChromeDriverManager().install()), options=chrome_options
-        )
-        if use_proxy:
-            driver.set_window_size(1080, 800)
-            driver.set_page_load_timeout(
-                WAIT_TIMEOUT
-            )  # Set a page load timeout of 10 seconds
-            driver.delete_all_cookies()
-            stealth(
-                driver,
-                languages=["de-DE", "de"],
-                vendor="Google Inc.",
-                platform="Win64",
-                webgl_vendor="Intel Inc.",
-                renderer="Intel Iris OpenGL Engine",
-                fix_hairline=True,
-            )
-        logging.info("WebDriver initialized successfully.")
-        return driver
-    except Exception as e:
-        logging.error(f"Error initializing WebDriver: {e}", exc_info=True)
-        return None
+    context = browser.new_context(user_agent=UserAgent().random)
+    logging.info("Playwright browser initialized successfully.")
+    return playwright, browser, context
 
 
-def should_exclude_company(company_title, industry):
-    excluded_companies = EXCLUDED_FRANCHISES.get(industry.lower(), [])
+def normalize_string(s):
+    """Entfernt Sonderzeichen und Leerzeichen und konvertiert den String zu Kleinbuchstaben."""
+    return re.sub(r"\W+", "", s).lower()
+
+
+def should_exclude_company(company_title):
+    """Überprüft, ob der Firmenname zu den ausgeschlossenen Franchises gehört."""
+    normalized_company_title = normalize_string(company_title)
+    excluded_companies = EXCLUDED_FRANCHISES
     return any(
-        franchise.lower() in company_title.lower() for franchise in excluded_companies
+        normalize_string(franchise) in normalized_company_title
+        for franchise in excluded_companies
     )
 
 
-def extract_new_company_urls(driver):
+def extract_new_company_urls(page, visited_urls):
     try:
-        # Wait explicitly for the entries to be loaded
-        WebDriverWait(driver, WAIT_TIMEOUT).until(
-            EC.presence_of_all_elements_located(
-                (By.CSS_SELECTOR, "article.mod-Treffer")
-            )
-        )
-
-        # Since old entries are deleted, we process all found entries as new
-        new_entries = driver.find_elements(By.CSS_SELECTOR, "article.mod-Treffer")
-
+        new_entries = page.query_selector_all("article.mod-Treffer")
         logging.info(f"{len(new_entries)} entries loaded")
 
         new_company_urls = []
         for element in new_entries:
             try:
-                website_button_element = element.find_elements(
-                    By.CSS_SELECTOR, "span.mod-WebseiteKompakt__text"
+                website_button_element = element.query_selector(
+                    "span.mod-WebseiteKompakt__text"
                 )
                 if website_button_element:
-                    encoded_url = website_button_element[0].get_attribute(
+                    encoded_url = website_button_element.get_attribute(
                         "data-webseiteLink"
                     )
                     if encoded_url:
                         website_url = base64.b64decode(encoded_url).decode("utf-8")
-                        company_title = element.find_element(
-                            By.CSS_SELECTOR, "h2.mod-Treffer__name"
-                        ).text.strip()
-                        new_company_urls.append((website_url, company_title))
-                        logging.info(f"New URL found: {website_url} - {company_title}")
+                        company_title = (
+                            element.query_selector("h2.mod-Treffer__name")
+                            .inner_text()
+                            .strip()
+                        )
+                        if website_url not in visited_urls:
+                            new_company_urls.append((website_url, company_title))
+                            visited_urls.add(website_url)
+                            logging.info(
+                                f"New URL found: {website_url} - {company_title}"
+                            )
+                        else:
+                            logging.info("found already visited website")
 
-            except (NoSuchElementException, StaleElementReferenceException) as e:
-                logging.error(
-                    f"Error processing entry element: {str(e)}", exc_info=True
-                )
             except Exception as e:
                 logging.error(
                     f"Unexpected error processing entry: {str(e)}", exc_info=True
                 )
         return new_company_urls, len(new_entries)
-    except TimeoutException:
-        logging.error(f"Timeout while waiting for new company entries to load.")
-        return [], 0
-    except WebDriverException as e:
-        logging.error(f"WebDriver error extracting new URLs: {str(e)}", exc_info=True)
-        return [], 0
     except Exception as e:
         logging.error(f"Unexpected error extracting new URLs: {str(e)}", exc_info=True)
         return [], 0
 
 
-def remove_all_processed_entries(driver):
+def remove_all_processed_entries(page):
     try:
-        # JavaScript to remove all entries from the DOM
-        driver.execute_script(
+        page.evaluate(
             """
             let entries = document.querySelectorAll('article.mod-Treffer');
             entries.forEach(entry => entry.remove());
         """
         )
         logging.info("All processed entries removed from the DOM.")
-    except WebDriverException as e:
+    except Exception as e:
         logging.error(f"Error removing processed entries: {e}", exc_info=True)
 
 
-def load_more_entries(driver):
+def load_more_entries(page):
     try:
-        remove_all_processed_entries(driver)
+        remove_all_processed_entries(page)
         gc.collect()
 
-        load_more_button = WebDriverWait(driver, WAIT_TIMEOUT).until(
-            EC.element_to_be_clickable((By.CSS_SELECTOR, "#mod-LoadMore--button"))
-        )
-        driver.execute_script("arguments[0].click();", load_more_button)
+        load_more_button = page.query_selector("#mod-LoadMore--button")
+        load_more_button.click()
         logging.info("Loaded more entries.")
         time.sleep(random.uniform(1, 2))
         return True
-    except TimeoutException:
-        logging.info("No more entries to load or timeout occurred.")
-        return False
-    except WebDriverException as e:
+    except Exception as e:
         logging.error(f"Error clicking 'Load More' button: {e}", exc_info=True)
         return False
 
@@ -325,8 +249,29 @@ def generate_company_id(url):
     return hashlib.md5(url.encode()).hexdigest()
 
 
+def accept_cookies_if_present(page):
+    logging.info("trying to close cookie banner")
+
+    """Schließt das Cookie-Banner, falls es vorhanden ist."""
+    try:
+        # Wähle den Button zum Akzeptieren der Cookies (ID und Selektoren können variieren)
+        cookie_accept_button = page.query_selector("a.cmpboxbtnyes")
+
+        if cookie_accept_button:
+            cookie_accept_button.click()
+            logging.info("Cookie banner accepted.")
+            # Warte, bis das Banner unsichtbar ist
+            page.wait_for_selector("#cmpbox", state="hidden", timeout=5000)
+            logging.info("Cookie banner closed.")
+        else:
+            logging.info("No cookie banner found.")
+
+    except Exception as e:
+        logging.error(f"Error while trying to accept cookies: {e}")
+
+
 def visit_page_and_find_email(url, company_title, industry):
-    if should_exclude_company(company_title, industry):
+    if should_exclude_company(company_title):
         logging.info(f"Excluded company: {company_title} (Industry: {industry})")
         return
 
@@ -344,15 +289,6 @@ def visit_page_and_find_email(url, company_title, industry):
             timeout=WAIT_TIMEOUT,
             allow_redirects=True,
         )
-
-        """
-        # Check if redirected to an acceptable URL
-        if not is_acceptable_redirect(url, response.url):
-            logging.warning(
-                f"Redirected from {url} to {response.url}. Base name changed significantly. Skipping."
-            )
-            return
-        """
 
         email = find_email_on_page(response.text)
 
@@ -401,41 +337,32 @@ def is_acceptable_redirect(initial_url, current_url):
     return initial_base_name in current_base_name  # Check if base name is still present
 
 
-def process_company_page(driver, url, company_title, industry):
+def process_company_page(page, url, company_title, industry):
     try:
         # Try visiting the main URL
-        driver.get(url)
+        page.goto(url)
         logging.info(f"Visiting company website: {url}")
-        WebDriverWait(driver, WAIT_TIMEOUT).until(
-            EC.presence_of_element_located((By.TAG_NAME, "body"))
-        )
 
         # Check if the redirect is acceptable
-        if not is_acceptable_redirect(url, driver.current_url):
+        if not is_acceptable_redirect(url, page.url):
             logging.warning(
-                f"Redirected from {url} to {driver.current_url}. Base name changed significantly. Skipping."
+                f"Redirected from {url} to {page.url}. Base name changed significantly. Skipping."
             )
             return  # Skip further processing if redirected to an unacceptable domain
 
-        email = find_email_on_page(driver.page_source)
+        email = find_email_on_page(page.content())
 
         if not email:
             subpages = ["impressum", "impressum.html", "kontakt", "kontakt.html"]
             for subpage in subpages:
                 subpage_url = f"{url.rstrip('/')}/{subpage}"
                 try:
-                    driver.get(subpage_url)
+                    page.goto(subpage_url)
                     logging.info(f"Visiting subpage: {subpage_url}")
-                    WebDriverWait(driver, WAIT_TIMEOUT).until(
-                        EC.presence_of_element_located((By.TAG_NAME, "body"))
-                    )
-                    email = find_email_on_page(driver.page_source)
+                    email = find_email_on_page(page.content())
                     if email:
                         break
-                except TimeoutException:
-                    logging.warning(f"Timeout visiting subpage: {subpage_url}")
-                    continue
-                except WebDriverException as e:
+                except Exception as e:
                     logging.error(
                         f"Error visiting subpage {subpage_url}: {e}", exc_info=True
                     )
@@ -447,10 +374,7 @@ def process_company_page(driver, url, company_title, industry):
         else:
             return None
 
-    except TimeoutException:
-        logging.error(f"Page load timeout for URL: {url}. Skipping.")
-        return None
-    except WebDriverException as e:
+    except Exception as e:
         logging.error(f"Error visiting website {url}: {e}", exc_info=True)
         return None
 
@@ -461,35 +385,34 @@ def check_and_store_email(email, company_title, industry, url):
     customer.save_to_dynamodb()
 
 
-def simulate_human_behavior(driver):
-    element = driver.find_element(By.TAG_NAME, "body")
-    action = ActionChains(driver)
-    action.move_to_element_with_offset(
-        element, random.randint(0, 100), random.randint(0, 100)
-    ).perform()
-
+def simulate_human_behavior(page):
+    page.mouse.move(random.randint(0, 100), random.randint(0, 100))
     for _ in range(random.randint(1, 3)):
-        driver.find_element(By.TAG_NAME, "body").send_keys(Keys.PAGE_DOWN)
+        page.keyboard.press("PageDown")
         time.sleep(random.uniform(0, 1))
 
 
 def scrape_industry(industry):
+    logging.info("entered scrape industry")
     progress = load_progress(industry)
     entry_count = progress["entry_count"]
     last_loaded_page = progress["last_loaded_page"]
 
-    driver = initialize_driver(use_proxy=True)
-    if not driver:
-        logging.error("Failed to initialize WebDriver for industry scraping.")
-        return
+    playwright, browser, context = initialize_browser()
+    page = context.new_page()
+
+    visited_urls = set()
 
     try:
-        driver.get(f"https://www.gelbeseiten.de/suche/{industry}")
+        page.goto(f"https://www.gelbeseiten.de/suche/{industry}")
         logging.info(f"Started scraping industry: {industry} from entry {entry_count}")
+        accept_cookies_if_present(page)
 
         if last_loaded_page > 0:
+            logging.info("progress detected, jump to last entry")
+
             for i in range(last_loaded_page):
-                success = load_more_entries(driver)
+                success = load_more_entries(page)
                 logging.info(
                     f"Loading more entries for {industry}: {i+1}/{last_loaded_page}"
                 )
@@ -500,8 +423,10 @@ def scrape_industry(industry):
         with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
             while True:
                 time.sleep(0.5)
-                simulate_human_behavior(driver)
-                new_company_urls, entry_count = extract_new_company_urls(driver)
+                simulate_human_behavior(page)
+                new_company_urls, entry_count = extract_new_company_urls(
+                    page, visited_urls
+                )
                 update_progress(progress, entry_count, 0)
                 if new_company_urls:
                     logging.info(
@@ -520,15 +445,17 @@ def scrape_industry(industry):
                             )
 
                 logging.info("URLs processed. Attempting to load more entries.")
-                more_entries = load_more_entries(driver)
+                more_entries = load_more_entries(page)
                 if more_entries:
                     update_progress(progress, 0, 1)
                 else:
                     logging.info(f"No more entries available for {industry}.")
                     break
     finally:
-        logging.debug(f"Quitting WebDriver after scraping industry {industry}")
-        driver.quit()
+        logging.debug(f"Closing Playwright browser after scraping industry {industry}")
+        context.close()
+        browser.close()
+        playwright.stop()
         save_progress(industry, progress)
 
 
@@ -546,7 +473,6 @@ def scrape_industry_wrapper(industry):
 
 
 def main():
-
     # Set up argument parsing
     parser = argparse.ArgumentParser(description="Scrape data for given industries.")
     parser.add_argument(
