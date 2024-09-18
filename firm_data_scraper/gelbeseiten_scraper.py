@@ -20,6 +20,7 @@ import email_filter
 import argparse
 import gc
 from multiprocessing import Pool, cpu_count
+from playwright.sync_api import sync_playwright
 
 
 # Logger einrichten
@@ -169,7 +170,7 @@ def extract_new_company_urls(page, visited_urls, industry):
     try:
         # Warte auf das Laden der Einträge
         page.wait_for_selector(
-            "article.mod-Treffer", timeout=10000
+            "article.mod-Treffer", timeout=WAIT_TIMEOUT * 1000
         )  # 10 Sekunden Timeout
 
         new_entries = page.query_selector_all("article.mod-Treffer")
@@ -222,8 +223,13 @@ def remove_all_processed_entries(page):
     try:
         page.evaluate(
             """
-            let entries = document.querySelectorAll('article.mod-Treffer');
-            entries.forEach(entry => entry.remove());
+            // Entferne die alten Treffer aus dem DOM
+            document.querySelectorAll('article.mod-Treffer').forEach(element => element.remove());
+            
+            // Erzwinge die Garbage Collection (in unterstützten Umgebungen)
+            if (window.gc) {
+                window.gc();
+            }
         """
         )
         logging.info("All processed entries removed from the DOM.")
@@ -239,7 +245,7 @@ def load_more_entries(page):
         load_more_button = page.query_selector("#mod-LoadMore--button")
         load_more_button.click()
         logging.info("Loaded more entries.")
-        time.sleep(random.uniform(0, 1))
+        time.sleep(random.uniform(1, 2))
         return True
     except Exception as e:
         logging.error(f"Error clicking 'Load More' button: {e}", exc_info=True)
@@ -417,6 +423,42 @@ def simulate_human_behavior(page):
         page.keyboard.press("PageDown")
 
 
+def stealth_mode(page):
+    logging.info("applying stealth mode")
+    # Setze zusätzliche Header für eine realistischere Anfrage
+    page.set_extra_http_headers(
+        {"Accept-Language": "en-US,en;q=0.9", "Referer": "https://www.google.com/"}
+    )
+
+    # Wende manuelle Stealth-Techniken an
+    page.evaluate(
+        """
+        // WebDriver verschleiern
+        Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+
+        // Simuliere einige Plugins
+        Object.defineProperty(navigator, 'plugins', { get: () => [1, 2, 3] });
+        Object.defineProperty(navigator, 'mimeTypes', { get: () => [1, 2, 3] });
+
+        // Setze Sprachen
+        Object.defineProperty(navigator, 'languages', { get: () => ['en-US', 'en'] });
+
+        // WebGL-Manipulation - sicheres Überschreiben von getParameter
+        const getWebGLContext = (canvas) => {
+            return canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        };
+        
+        const getParameter = WebGLRenderingContext.prototype.getParameter;
+        WebGLRenderingContext.prototype.getParameter = function(parameter) {
+            const context = getWebGLContext(document.createElement('canvas'));
+            if (parameter === 37445) return 'Intel Inc.';  // UNMASKED_VENDOR_WEBGL
+            if (parameter === 37446) return 'Intel Iris OpenGL Engine';  // UNMASKED_RENDERER_WEBGL
+            return getParameter.call(context, parameter);
+        };
+    """
+    )
+
+
 def scrape_industry(industry):
     logging.info("entered scrape industry")
     progress = load_progress(industry)
@@ -424,7 +466,9 @@ def scrape_industry(industry):
     last_loaded_page = progress["last_loaded_page"]
 
     playwright, browser, context = initialize_browser()
+
     page = context.new_page()
+    stealth_mode(page)
 
     visited_urls = set()
 
@@ -472,6 +516,8 @@ def scrape_industry(industry):
                 more_entries = load_more_entries(page)
                 if more_entries:
                     update_progress(progress, 0, 1)
+                    page.context.clear_cookies()
+                    page.evaluate("window.localStorage.clear();")
                 else:
                     logging.info(f"No more entries available for {industry}.")
                     break
