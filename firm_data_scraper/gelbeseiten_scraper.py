@@ -114,13 +114,12 @@ def initialize_browser():
         "--no-sandbox",
         "--disable-dev-shm-usage",
         "--disable-images",
-        "--headless=new"  # Verwende den neuen Headless-Modus
         "--disable-features=OptimizationGuideModelDownloading,OptimizationHintsFetching,OptimizationTargetPrediction,OptimizationHints",
     ]
 
     # Additional anti-detection options
     browser = playwright.chromium.launch(
-        headless=True,
+        headless=False,
         args=browser_args,
         proxy=(
             {
