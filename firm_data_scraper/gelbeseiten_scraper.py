@@ -94,7 +94,7 @@ def load_progress(industry):
 
 def save_progress(industry, progress):
     """Speichert den aktuellen Fortschritt in einer JSON-Datei."""
-    progress_file = get_progress_file_path(industry, REVIEW_MODE)
+    progress_file = get_progress_file_path(industry)
     with progress_lock:
         with open(progress_file, "w") as file:
             json.dump(progress, file, indent=4)
@@ -527,7 +527,7 @@ def scrape_industry(industry):
                 new_company_urls, entry_count = extract_new_company_urls(
                     page, visited_urls, industry
                 )
-                update_progress(progress, entry_count, 0)
+                update_progress(progress, entry_count, 0, industry)
                 if new_company_urls:
                     logging.info(
                         f"Found {len(new_company_urls)} new URLs for {industry}."
@@ -547,7 +547,7 @@ def scrape_industry(industry):
                 logging.info("URLs processed. Attempting to load more entries.")
                 more_entries = load_more_entries(page)
                 if more_entries:
-                    update_progress(progress, 0, 1)
+                    update_progress(progress, 0, 1, industry)
                     page.context.clear_cookies()
                     page.evaluate("window.localStorage.clear();")
                 else:
