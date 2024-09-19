@@ -4,7 +4,7 @@
     "dynamodb_table_name": "company_info",
     "review_mode": true,
     "gelbeseiten_progress": "gelbeseiten_progress",
-    "max_threads": 5,
+    "max_threads": 10,
     "wait_timeout": 15,
     "industries": [
         "Kurierdienste",
