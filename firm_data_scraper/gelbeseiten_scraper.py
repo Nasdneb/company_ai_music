@@ -460,6 +460,24 @@ def stealth_mode(page):
     )
 
 
+def click_review_button(page):
+    try:
+        # Warte auf das Vorhandensein des "Bewertung"-Buttons
+        review_button = page.wait_for_selector(
+            "label[for='pille_bewertung']", timeout=WAIT_TIMEOUT * 1000
+        )
+
+        # Klicke auf den "Bewertung"-Button
+        review_button.click()
+        logging.info("Clicked on the 'Bewertung' button.")
+
+        # Warte darauf, dass die Seite die gefilterten Ergebnisse lädt
+        page.wait_for_load_state("networkidle", timeout=WAIT_TIMEOUT * 1000)
+        logging.info("'Bewertung' filter applied successfully.")
+    except Exception as e:
+        logging.error(f"Error clicking 'Bewertung' button: {e}", exc_info=True)
+
+
 def scrape_industry(industry):
     logging.info("entered scrape industry")
     progress = load_progress(industry)
@@ -478,6 +496,10 @@ def scrape_industry(industry):
         logging.info(f"Started scraping industry: {industry} from entry {entry_count}")
         accept_cookies_if_present(page)
 
+        # Klicke auf den "Bewertung"-Button
+        click_review_button(page)
+
+        """
         if last_loaded_page > 0:
             logging.info("progress detected, jump to last entry")
 
@@ -489,6 +511,7 @@ def scrape_industry(industry):
                 if not success:
                     logging.warning(f"Failed to load entries at page {i+1}. Stopping.")
                     break
+        """
 
         with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
             while True:
