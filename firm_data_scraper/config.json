@@ -2,6 +2,7 @@
     "debug": false,
     "progress_filepath": "firm_data_scraper/progress",
     "dynamodb_table_name": "company_info",
+    "review_mode": true,
     "gelbeseiten_progress": "gelbeseiten_progress",
     "max_threads": 5,
     "wait_timeout": 15,

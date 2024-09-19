@@ -63,6 +63,7 @@ PROXY_CONFIG = config["proxy_config"]
 DEBUG = config.get("debug", False)
 INDUSTRIES = config.get("industries")
 EXCLUDED_FRANCHISES = config["excluded_franchises"]
+REVIEW_MODE = config["review_mode"]
 
 # Basisverzeichnis für die Fortschrittsdateien
 progress_dir = config.get("progress_filepath")
@@ -71,11 +72,15 @@ progress_lock = Lock()
 
 
 def get_progress_file_path(industry):
+    """Gibt den Pfad zur Fortschrittsdatei zurück, basierend auf der Industrie und ob der Bewertungsmodus aktiv ist."""
     normalized_industry = normalize_industry_name(industry)
+    if REVIEW_MODE:
+        normalized_industry += "_review"
     return os.path.join(progress_dir, f"progress_{normalized_industry}.json")
 
 
 def load_progress(industry):
+    """Lädt den Fortschritt aus einer JSON-Datei basierend auf der Industrie und dem Bewertungsmodus."""
     progress_file = get_progress_file_path(industry)
     if os.path.exists(progress_file):
         with open(progress_file, "r") as file:
@@ -88,20 +93,23 @@ def load_progress(industry):
 
 
 def save_progress(industry, progress):
-    progress_file = get_progress_file_path(industry)
+    """Speichert den aktuellen Fortschritt in einer JSON-Datei."""
+    progress_file = get_progress_file_path(industry, REVIEW_MODE)
     with progress_lock:
         with open(progress_file, "w") as file:
             json.dump(progress, file, indent=4)
+            mode = "review" if REVIEW_MODE else "standard"
             logging.info(
-                f"Progress saved for {industry}: {progress['entry_count']} entries, {progress['last_loaded_page']} pages"
+                f"Progress saved for {industry} ({mode} mode): {progress['entry_count']} entries, {progress['last_loaded_page']} pages"
             )
 
 
-def update_progress(progress, entries_increment, page_increment):
+def update_progress(progress, entries_increment, page_increment, industry):
+    """Aktualisiert den Fortschritt und speichert ihn ab."""
     progress["entry_count"] += entries_increment
     progress["last_loaded_page"] += page_increment
     if page_increment > 0:
-        save_progress(progress["industry"], progress)
+        save_progress(industry, progress)
 
 
 def initialize_browser():
