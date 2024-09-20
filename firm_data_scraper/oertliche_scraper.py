@@ -14,6 +14,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import firm_data_scraper.email_helper as email_helper
 from models.customer_info import CustomerInfo
 import unicodedata
+import time
+import random
+import signal
+import sys
 
 # Logger setup
 logging.basicConfig(
@@ -82,10 +86,11 @@ def load_progress(industry):
     if os.path.exists(progress_file):
         with open(progress_file, "r") as file:
             progress = json.load(file)
+            progress["status"] = "running"
+            save_progress(industry, progress)
     else:
-        progress = {"entry_count": 0, "recFrom": 0}
+        progress = {"industry": industry, "recFrom": 0, "status": "running"}
         save_progress(industry, progress)
-    progress["industry"] = industry
     return progress
 
 
@@ -94,9 +99,7 @@ def save_progress(industry, progress):
     with progress_lock:
         with open(progress_file, "w") as file:
             json.dump(progress, file, indent=4)
-        logging.info(
-            f"Progress saved for {industry}: {progress['entry_count']} entries, {progress['recFrom']} recFrom"
-        )
+        logging.info(f"Progress saved for {industry}: {progress['recFrom']} recFrom")
 
 
 def is_company_unique(url, email):
@@ -163,7 +166,7 @@ def check_and_store_email(email, company_title, industry, url):
 
 def visit_page_and_find_email(url, company_title):
     try:
-        logging.info(f"Visiting company page: {url}")
+        logging.info(f"Looking for email on company url: {url}")
         response = requests.get(url, timeout=WAIT_TIMEOUT)
         email = find_email_on_page(response.text)
 
@@ -282,20 +285,25 @@ def scrape_industry(industry):
     try:
         while True:
             current_url = f"{base_url}{rec_from}"
-            logging.info(f"Scraping page {current_url}")
+            logging.info(f"Scraping page {industry} from record {rec_from}")
 
             entries_count = scrape_entries_on_page(industry, current_url)
             if entries_count == 0:
                 logging.info(f"Finished scraping industry: {industry}")
+                progress["status"] = "finished"
+                save_progress(industry, progress)
                 break
 
             rec_from += entries_count
-            progress["entry_count"] += entries_count
             progress["recFrom"] = rec_from
             save_progress(industry, progress)
 
+            time.sleep(random.uniform(1, 2))
+
     except Exception as e:
         logging.error(f"Error scraping industry {industry}: {e}")
+        progress["status"] = "stopped"
+        save_progress(industry, progress)
 
 
 def main():
