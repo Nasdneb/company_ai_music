@@ -18,12 +18,16 @@ import time
 import random
 import signal
 import sys
+from fake_useragent import UserAgent
+
 
 # Logger setup
 logging.basicConfig(
     format="%(asctime)s - PID: %(process)d - %(levelname)s - %(message)s",
     level=logging.INFO,
 )
+
+ua = UserAgent()
 
 # Load configuration
 config_path = os.path.join("firm_data_scraper", "oertliche_config.ini")
@@ -81,20 +85,18 @@ def get_progress_file_path(industry):
     return os.path.join(progress_dir, f"progress_{normalized_industry}.json")
 
 
-def load_progress(industry, process_index):
+def load_progress(industry):
     progress_file = get_progress_file_path(industry)
     if os.path.exists(progress_file):
         with open(progress_file, "r") as file:
             progress = json.load(file)
             progress["status"] = "running"
-            progress["port"] = f"{get_process_port(process_index)}"
             save_progress(industry, progress)
     else:
         progress = {
             "industry": industry,
             "recFrom": 0,
             "status": "running",
-            "port": f"{get_process_port(process_index)}",
         }
         save_progress(industry, progress)
     return progress
@@ -212,18 +214,25 @@ def scrape_details_page(entry_url, industry):
 
         soup = BeautifulSoup(response.text, "html.parser")
 
-        company_title = (
-            soup.select_one(".addressblock > div:nth-child(1) > h1:nth-child(1)")
-            .get_text()
-            .strip()
-        )
+        company_title_element = soup.select_one(".name h1")
+        if company_title_element:
+            company_title = company_title_element.get_text().strip()
+            logging.info(f"company title: {company_title}")
+
+        else:
+            print("Company title element not found. HTML structure might be different.")
+            print(
+                soup.select(".name")
+            )  # Drucken Sie alle Elemente mit der Klasse 'name'
+            company_title = None
+            return
 
         if should_exclude_company(company_title):
             logging.info(f"Excluded company: {company_title} (Industry: {industry})")
             return
 
         email_element = soup.select_one("a.mail[title]")
-        company_url_element = soup.select_one("a.www[title]")
+        company_url_element = soup.select_one("a.www[href]")
 
         email = (
             email_element["title"]
@@ -233,11 +242,11 @@ def scrape_details_page(entry_url, industry):
         company_url = company_url_element["href"] if company_url_element else None
 
         if not company_url and not email:
-            # logging.info("neither url nor email found. skipping")
+            logging.info("neither url nor email found. skipping")
             return
 
         if not is_company_unique(company_url, email):
-            # logging.info(f"company already exists: {company_url} {email}")
+            logging.info(f"company already exists: {company_url} {email}")
             return
 
         if not email and company_url:
@@ -252,29 +261,14 @@ def scrape_details_page(entry_url, industry):
         logging.error(f"Error scraping details page {entry_url}: {e}")
 
 
-def get_process_port(process_index):
-    base_port = int(config.get("proxy_config", "port"))  # Port als Integer
-    port = base_port + process_index  # Port inkrementieren
-    return port
-
-
-def get_proxy_for_process(process_index):
-    """Erstellt die Proxy-Konfiguration mit einem inkrementierten Port für jeden Prozess."""
-    port = get_process_port(process_index)
-    return {
-        "http": f"http://{PROXY_CONFIG['username']}:{PROXY_CONFIG['password']}@{PROXY_CONFIG['endpoint']}:{port}",
-        "https": f"http://{PROXY_CONFIG['username']}:{PROXY_CONFIG['password']}@{PROXY_CONFIG['endpoint']}:{port}",
-    }
-
-
-def scrape_entries_on_page(industry, page_url, proxy_config, max_retries=5):
+def scrape_entries_on_page(industry, page_url, max_retries=15):
     retries = 0
     backoff_factor = 1
 
     while retries < max_retries:
         try:
             response = requests.get(
-                page_url, timeout=WAIT_TIMEOUT, proxies=proxy_config
+                page_url, timeout=WAIT_TIMEOUT, proxies=PROXY_CONFIG
             )
             if response.status_code != 200:
                 logging.error(
@@ -312,20 +306,17 @@ def scrape_entries_on_page(industry, page_url, proxy_config, max_retries=5):
     return 0
 
 
-def scrape_industry(industry, process_index):
-    progress = load_progress(industry, process_index)
+def scrape_industry(industry):
+    progress = load_progress(industry)
     rec_from = progress["recFrom"]
     base_url = f"https://www.dasoertliche.de/?zvo_ok=&plz=&quarter=&district=&ciid=&kw={industry}&ci=&kgs=&buab=&zbuab=&form_name=search_nat&recFrom="
-
-    # Hole den inkrementierten Proxy für diesen Prozess
-    proxy_config = get_proxy_for_process(process_index)
 
     try:
         while True:
             current_url = f"{base_url}{rec_from}"
             logging.info(f"Scraping page {industry} from record {rec_from}")
 
-            entries_count = scrape_entries_on_page(industry, current_url, proxy_config)
+            entries_count = scrape_entries_on_page(industry, current_url)
             if entries_count == 0:
                 logging.info(f"Finished scraping industry: {industry}")
                 progress["status"] = "finished"
@@ -362,10 +353,7 @@ def main():
         num_processes = min(len(args.industries), cpu_count())
 
         with Pool(processes=num_processes) as pool:
-            pool.starmap(
-                scrape_industry,
-                [(industry, index) for index, industry in enumerate(args.industries)],
-            )
+            pool.map(scrape_industry, args.industries)
 
 
 if __name__ == "__main__":
