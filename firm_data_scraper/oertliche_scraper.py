@@ -246,35 +246,47 @@ def scrape_details_page(entry_url, industry):
         logging.error(f"Error scraping details page {entry_url}: {e}")
 
 
-def scrape_entries_on_page(industry, page_url):
-    try:
-        response = requests.get(page_url, timeout=WAIT_TIMEOUT, proxies=PROXIES)
-        if response.status_code != 200:
-            logging.error(
-                f"Error fetching page {page_url}: Status code {response.status_code}"
-            )
-            return 0
+def scrape_entries_on_page(industry, page_url, max_retries=5):
+    retries = 0
+    backoff_factor = 1  # Startet bei 1 Sekunde Backoff
 
-        soup = BeautifulSoup(response.text, "html.parser")
-        entries = soup.select("div.hit > h2 > a")
+    while retries < max_retries:
+        try:
+            response = requests.get(page_url, timeout=WAIT_TIMEOUT, proxies=PROXIES)
+            if response.status_code != 200:
+                logging.error(
+                    f"Error fetching page {page_url}: Status code {response.status_code}"
+                )
+                retries += 1
+                time.sleep(backoff_factor)
+                backoff_factor *= 2  # Exponentieller Backoff
+                continue
 
-        if DEBUG:
-            for entry in entries:
-                scrape_details_page(entry["href"], industry)
-        else:
-            with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
-                futures = [
-                    executor.submit(scrape_details_page, entry["href"], industry)
-                    for entry in entries
-                ]
-                for future in as_completed(futures):
-                    future.result()
+            soup = BeautifulSoup(response.text, "html.parser")
+            entries = soup.select("div.hit > h2 > a")
 
-        return len(entries)
+            if DEBUG:
+                for entry in entries:
+                    scrape_details_page(entry["href"], industry)
+            else:
+                with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
+                    futures = [
+                        executor.submit(scrape_details_page, entry["href"], industry)
+                        for entry in entries
+                    ]
+                    for future in as_completed(futures):
+                        future.result()
 
-    except Exception as e:
-        logging.error(f"Error scraping page {page_url}: {e}")
-        return 0
+            return len(entries)
+
+        except requests.exceptions.RequestException as e:
+            logging.error(f"Request error: {e} while scraping {page_url}")
+            retries += 1
+            time.sleep(backoff_factor)  # Exponentieller Backoff
+            backoff_factor *= 2
+
+    logging.error(f"Failed to fetch page {page_url} after {max_retries} retries.")
+    return 0
 
 
 def scrape_industry(industry):
