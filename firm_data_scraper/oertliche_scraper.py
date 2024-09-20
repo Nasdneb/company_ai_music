@@ -175,7 +175,7 @@ def visit_page_and_find_email(url, company_title):
             for subpage in subpages:
                 subpage_url = f"{url.rstrip('/')}/{subpage}"
                 try:
-                    logging.info(f"Visiting subpage: {subpage_url}")
+                    # logging.info(f"Visiting subpage: {subpage_url}")
                     sub_response = requests.get(subpage_url, timeout=WAIT_TIMEOUT)
                     email = find_email_on_page(sub_response.text)
                     if email:
@@ -231,7 +231,7 @@ def scrape_details_page(entry_url, industry):
             return
 
         if not is_company_unique(company_url, email):
-            logging.info(f"company already exists: {company_url} {email}")
+            # logging.info(f"company already exists: {company_url} {email}")
             return
 
         if not email and company_url:
