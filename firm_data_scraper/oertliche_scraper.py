@@ -11,8 +11,8 @@ import configparser
 from bs4 import BeautifulSoup
 from multiprocessing import Pool, cpu_count, Lock
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import firm_data_scraper.email_helper as email_helper
-from models.customer_info import CustomerInfo
+from . import email_helper
+from .models.customer_info import CustomerInfo
 import unicodedata
 import time
 import random
