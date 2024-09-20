@@ -132,14 +132,25 @@ def find_email_on_page(page_source):
         r"[a-zA-Z0-9._%+-]+(?:@|\(at\)|\[at\]|\s+at\s+)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
     )
     emails = re.findall(EMAIL_REGEX, page_source, re.IGNORECASE)
-    cleaned_emails = [
-        email_helper.clean_email(email)
-        for email in emails
-        if "@" in email_helper.clean_email(email)
-    ]
+
+    # Clean emails and decode if necessary
+    cleaned_emails = []
+    for email in emails:
+        cleaned_email = email_helper.clean_email(email)
+        if "@" not in cleaned_email:
+            # Check if the email seems to be encoded with a Caesar shift (e.g., ROT13)
+            possible_decoded_email = email_helper.caesar_shift_decode(
+                cleaned_email, shift=13
+            )
+            if "@" in possible_decoded_email:
+                cleaned_email = possible_decoded_email
+        cleaned_emails.append(cleaned_email)
+
+    # Filter valid emails
     valid_emails = [
         email for email in cleaned_emails if email_helper.is_email_filtered(email)
     ]
+
     return valid_emails[0] if valid_emails else None
 
 

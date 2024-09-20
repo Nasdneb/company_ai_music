@@ -67,6 +67,22 @@ def contains_unwanted_domain_or_keyword(email):
     return False
 
 
+def caesar_shift_decode(email, shift=13):
+    """
+    Dekodiert eine E-Mail-Adresse, die mit einer Caesar-Verschiebung codiert wurde.
+    Standardmäßig wird eine Verschiebung von 13 verwendet.
+    """
+    decoded_email = []
+    for char in email:
+        if "a" <= char <= "z":  # Kleinbuchstaben
+            decoded_email.append(chr((ord(char) - ord("a") - shift) % 26 + ord("a")))
+        elif "A" <= char <= "Z":  # Großbuchstaben
+            decoded_email.append(chr((ord(char) - ord("A") - shift) % 26 + ord("A")))
+        else:
+            decoded_email.append(char)  # Andere Zeichen bleiben unverändert
+    return "".join(decoded_email)
+
+
 def is_email_filtered(email):
     """
     Prüft, ob die E-Mail den Filterkriterien entspricht.
@@ -80,13 +96,22 @@ def is_email_filtered(email):
 
 
 def clean_email(email):
+    # Entferne spezifische Präfixe wie x22, y20, %20 am Anfang der E-Mail
+    email = re.sub(
+        r"^(x\d+|y\d+|%20)+", "", email
+    )  # Entfernt nur spezielle Präfixe wie x22, y20, %20
+
+    # Konvertiere verschiedene Schreibweisen von "at" und "dot" zu "@" und "."
     email = re.sub(r"\s*\(at\)\s*", "@", email, flags=re.IGNORECASE)
     email = re.sub(r"\s*\[at\]\s*", "@", email, flags=re.IGNORECASE)
     email = re.sub(r"\s+at\s+", "@", email, flags=re.IGNORECASE)
     email = re.sub(r"\s*\(dot\)\s*", ".", email, flags=re.IGNORECASE)
     email = re.sub(r"\s*\[dot\]\s*", ".", email, flags=re.IGNORECASE)
     email = re.sub(r"\s+dot\s+", ".", email, flags=re.IGNORECASE)
-    email = re.sub(r"^%20", "", email)  # Entfernt %20 am Anfang der E-Mail
+
+    # Entferne %20 am Anfang, falls noch vorhanden
+    email = re.sub(r"^%20", "", email)
+
     return email.strip()
 
 
