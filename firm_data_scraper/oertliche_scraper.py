@@ -203,9 +203,24 @@ def visit_page_and_find_email(url, company_title):
         return None
 
 
+def custom_request(url, use_proxy=False):
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/58.0.3029.110 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9",  # Nur HTML anfordern
+        "Accept-Encoding": "gzip, deflate",
+    }
+    response = requests.get(
+        url,
+        headers=headers,
+        timeout=WAIT_TIMEOUT,
+        proxies=PROXY_CONFIG if use_proxy else None,
+    )
+    return response
+
+
 def scrape_details_page(entry_url, industry):
     try:
-        response = requests.get(entry_url, timeout=WAIT_TIMEOUT, proxies=PROXIES)
+        response = custom_request(entry_url, use_proxy=True)
         if response.status_code != 200:
             logging.error(
                 f"Error fetching page {entry_url}: Status code {response.status_code}"
@@ -267,9 +282,7 @@ def scrape_entries_on_page(industry, page_url, max_retries=15):
 
     while retries < max_retries:
         try:
-            response = requests.get(
-                page_url, timeout=WAIT_TIMEOUT, proxies=PROXY_CONFIG
-            )
+            response = custom_request(page_url, use_proxy=True)
             if response.status_code != 200:
                 logging.error(
                     f"Error fetching page {page_url}: Status code {response.status_code}"
