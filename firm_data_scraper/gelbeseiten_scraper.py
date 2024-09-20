@@ -16,7 +16,7 @@ import hashlib
 from fake_useragent import UserAgent
 from models.customer_info import CustomerInfo
 import unicodedata
-import email_filter
+import firm_data_scraper.email_helper as email_helper
 import argparse
 import gc
 from multiprocessing import Pool, cpu_count
@@ -58,7 +58,6 @@ table = dynamodb.Table(config["dynamodb_table_name"])
 
 MAX_THREADS = config["max_threads"]
 WAIT_TIMEOUT = config["wait_timeout"]
-UNWANTED_EMAIL_KEYWORDS = config["unwanted_email_keywords"]
 PROXY_CONFIG = config["proxy_config"]
 DEBUG = config.get("debug", False)
 INDUSTRIES = config.get("industries")
@@ -140,14 +139,6 @@ def initialize_browser():
     context = browser.new_context(user_agent=UserAgent().random)
     logging.info("Playwright browser initialized successfully.")
     return playwright, browser, context
-
-
-def normalize_string(s):
-    """Entfernt Sonderzeichen und Leerzeichen und konvertiert den String zu Kleinbuchstaben."""
-    return re.sub(r"\W+", "", s).lower()
-
-
-import re
 
 
 def normalize_string(s):
@@ -266,26 +257,17 @@ def find_email_on_page(page_source):
     )
     emails = re.findall(EMAIL_REGEX, page_source, re.IGNORECASE)
     cleaned_emails = [
-        clean_email(email) for email in emails if "@" in clean_email(email)
+        email_helper.clean_email(email)
+        for email in emails
+        if "@" in email_helper.clean_email(email)
     ]
 
     # Verwende die Funktion aus dem Modul, um valide E-Mails zu filtern
     valid_emails = [
-        email for email in cleaned_emails if email_filter.is_email_filtered(email)
+        email for email in cleaned_emails if email_helper.is_email_filtered(email)
     ]
 
     return valid_emails[0] if valid_emails else None
-
-
-def clean_email(email):
-    email = re.sub(r"\s*\(at\)\s*", "@", email, flags=re.IGNORECASE)
-    email = re.sub(r"\s*\[at\]\s*", "@", email, flags=re.IGNORECASE)
-    email = re.sub(r"\s+at\s+", "@", email, flags=re.IGNORECASE)
-    email = re.sub(r"\s*\(dot\)\s*", ".", email, flags=re.IGNORECASE)
-    email = re.sub(r"\s*\[dot\]\s*", ".", email, flags=re.IGNORECASE)
-    email = re.sub(r"\s+dot\s+", ".", email, flags=re.IGNORECASE)
-    email = re.sub(r"^%20", "", email)  # Entfernt %20 am Anfang der E-Mail
-    return email.strip()
 
 
 def generate_company_id(url):

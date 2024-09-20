@@ -18,7 +18,21 @@ UNWANTED_DOMAINS = [
 ]
 
 # Additional unwanted keywords and patterns
-UNWANTED_KEYWORDS = ["api-services-support", "dpo", "swiper-bundle"]
+UNWANTED_KEYWORDS = [
+    "api-services-support",
+    "dpo",
+    "swiper-bundle",
+    "webmaster",
+    "admin",
+    "noreply",
+    "no-reply",
+    "postmaster",
+    "sales",
+    "billing",
+    "abuse",
+    "security",
+    "spam",
+]
 LONG_ALPHA_NUMERIC_PATTERN = (
     r"^[a-f0-9]{20,}$"  # Regex to match long alphanumeric strings
 )
@@ -63,6 +77,17 @@ def is_email_filtered(email):
     if contains_unwanted_domain_or_keyword(email):
         return False
     return True
+
+
+def clean_email(email):
+    email = re.sub(r"\s*\(at\)\s*", "@", email, flags=re.IGNORECASE)
+    email = re.sub(r"\s*\[at\]\s*", "@", email, flags=re.IGNORECASE)
+    email = re.sub(r"\s+at\s+", "@", email, flags=re.IGNORECASE)
+    email = re.sub(r"\s*\(dot\)\s*", ".", email, flags=re.IGNORECASE)
+    email = re.sub(r"\s*\[dot\]\s*", ".", email, flags=re.IGNORECASE)
+    email = re.sub(r"\s+dot\s+", ".", email, flags=re.IGNORECASE)
+    email = re.sub(r"^%20", "", email)  # Entfernt %20 am Anfang der E-Mail
+    return email.strip()
 
 
 def fetch_emails_from_dynamodb():

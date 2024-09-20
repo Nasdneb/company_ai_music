@@ -90,4 +90,5 @@ $RECYCLE.BIN/
 *.zip
 
 /firm_data_scraper/progress/
+/firm_data_scraper/oertliche_progress/
 /firm_data_scraper/test/
