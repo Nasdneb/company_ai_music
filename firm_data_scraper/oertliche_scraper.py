@@ -81,15 +81,21 @@ def get_progress_file_path(industry):
     return os.path.join(progress_dir, f"progress_{normalized_industry}.json")
 
 
-def load_progress(industry):
+def load_progress(industry, process_index):
     progress_file = get_progress_file_path(industry)
     if os.path.exists(progress_file):
         with open(progress_file, "r") as file:
             progress = json.load(file)
             progress["status"] = "running"
+            progress["port"] = f"{get_process_port(process_index)}"
             save_progress(industry, progress)
     else:
-        progress = {"industry": industry, "recFrom": 0, "status": "running"}
+        progress = {
+            "industry": industry,
+            "recFrom": 0,
+            "status": "running",
+            "port": f"{get_process_port(process_index)}",
+        }
         save_progress(industry, progress)
     return progress
 
@@ -246,13 +252,30 @@ def scrape_details_page(entry_url, industry):
         logging.error(f"Error scraping details page {entry_url}: {e}")
 
 
-def scrape_entries_on_page(industry, page_url, max_retries=5):
+def get_process_port(process_index):
+    base_port = int(config.get("proxy_config", "port"))  # Port als Integer
+    port = base_port + process_index  # Port inkrementieren
+    return port
+
+
+def get_proxy_for_process(process_index):
+    """Erstellt die Proxy-Konfiguration mit einem inkrementierten Port für jeden Prozess."""
+    port = get_process_port(process_index)
+    return {
+        "http": f"http://{PROXY_CONFIG['username']}:{PROXY_CONFIG['password']}@{PROXY_CONFIG['endpoint']}:{port}",
+        "https": f"http://{PROXY_CONFIG['username']}:{PROXY_CONFIG['password']}@{PROXY_CONFIG['endpoint']}:{port}",
+    }
+
+
+def scrape_entries_on_page(industry, page_url, proxy_config, max_retries=5):
     retries = 0
-    backoff_factor = 1  # Startet bei 1 Sekunde Backoff
+    backoff_factor = 1
 
     while retries < max_retries:
         try:
-            response = requests.get(page_url, timeout=WAIT_TIMEOUT, proxies=PROXIES)
+            response = requests.get(
+                page_url, timeout=WAIT_TIMEOUT, proxies=proxy_config
+            )
             if response.status_code != 200:
                 logging.error(
                     f"Error fetching page {page_url}: Status code {response.status_code}"
@@ -289,17 +312,20 @@ def scrape_entries_on_page(industry, page_url, max_retries=5):
     return 0
 
 
-def scrape_industry(industry):
-    progress = load_progress(industry)
+def scrape_industry(industry, process_index):
+    progress = load_progress(industry, process_index)
     rec_from = progress["recFrom"]
     base_url = f"https://www.dasoertliche.de/?zvo_ok=&plz=&quarter=&district=&ciid=&kw={industry}&ci=&kgs=&buab=&zbuab=&form_name=search_nat&recFrom="
+
+    # Hole den inkrementierten Proxy für diesen Prozess
+    proxy_config = get_proxy_for_process(process_index)
 
     try:
         while True:
             current_url = f"{base_url}{rec_from}"
             logging.info(f"Scraping page {industry} from record {rec_from}")
 
-            entries_count = scrape_entries_on_page(industry, current_url)
+            entries_count = scrape_entries_on_page(industry, current_url, proxy_config)
             if entries_count == 0:
                 logging.info(f"Finished scraping industry: {industry}")
                 progress["status"] = "finished"
@@ -332,9 +358,14 @@ def main():
         )
         args = parser.parse_args()
         logging.info("Running in normal mode (parallel processing)")
+
         num_processes = min(len(args.industries), cpu_count())
+
         with Pool(processes=num_processes) as pool:
-            pool.map(scrape_industry, args.industries)
+            pool.starmap(
+                scrape_industry,
+                [(industry, index) for index, industry in enumerate(args.industries)],
+            )
 
 
 if __name__ == "__main__":
