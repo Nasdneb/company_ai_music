@@ -73,7 +73,7 @@ def read_from_csv(filename):
     items = []
     try:
         with open(f"{filename}.csv", mode="r", newline="", encoding="utf-8") as file:
-            reader = csv.DictReader(file, delimiter=';')  # Verwende ';' als Delimiter
+            reader = csv.DictReader(file, delimiter=',')  # Verwende ',' als Delimiter
             for row in reader:
                 items.append(row)  # Jede Zeile ist jetzt ein Dictionary mit den richtigen Keys
         return items
@@ -226,7 +226,7 @@ def clean_database():
     # Einlesen der CSV-Dateien
     franchises = read_from_csv("filtered_franchises")
     print(f"franchises: {len(franchises)}")
-    to_delete_companies = read_from_csv("companies_to_delete1")
+    to_delete_companies = read_from_csv("companies_to_delete")
     print(f"to_delete_companies: {len(to_delete_companies)}")
     delete_list.extend(franchises)
     delete_list.extend(to_delete_companies)
@@ -265,6 +265,21 @@ def clean_database():
                 except Exception as e:
                     print(f"Ein Fehler ist aufgetreten: {e}")
                 progress_bar.update(1)
+
+def remove_duplicates():
+    # Finde Duplikate
+    duplicates = find_duplicates_across_segments()
+    print(f"Gefundene Duplikate: {len(duplicates)}")
+    
+    # Frage den Benutzer, ob die Duplikate gelöscht werden sollen
+    if duplicates:
+        user_input = input("Möchten Sie die gefundenen Duplikate löschen? (ja/nein): ").lower()
+        if user_input == 'ja':
+            delete_duplicates(duplicates)
+        else:
+            print("Löschvorgang abgebrochen.")
+    else:
+        print("Keine Duplikate gefunden. Keine Aktion erforderlich.")
 
 # Abfrage durchführen, um alle Einträge mit einer bestimmten E-Mail zu finden
 def scan_segment(segment, total_segments):
@@ -364,19 +379,9 @@ def delete_duplicates(duplicates, max_workers=10):
     print(f"Fehlgeschlagene Löschvorgänge: {len(duplicates) - successful_deletions}")
 
 def main():
-    # Finde Duplikate
-    duplicates = find_duplicates_across_segments()
-    print(f"Gefundene Duplikate: {len(duplicates)}")
-    
-    # Frage den Benutzer, ob die Duplikate gelöscht werden sollen
-    if duplicates:
-        user_input = input("Möchten Sie die gefundenen Duplikate löschen? (ja/nein): ").lower()
-        if user_input == 'ja':
-            delete_duplicates(duplicates)
-        else:
-            print("Löschvorgang abgebrochen.")
-    else:
-        print("Keine Duplikate gefunden. Keine Aktion erforderlich.")
+    remove_duplicates()
+    create_csvs()
+    clean_database()
 
 if __name__ == "__main__":
     main()
