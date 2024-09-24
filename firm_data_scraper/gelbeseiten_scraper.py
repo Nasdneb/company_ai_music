@@ -16,7 +16,7 @@ import hashlib
 from fake_useragent import UserAgent
 from models.customer_info import CustomerInfo
 import unicodedata
-import firm_data_scraper.email_helper as email_helper
+from .helper import email_helper
 import argparse
 import gc
 from multiprocessing import Pool, cpu_count
@@ -264,7 +264,7 @@ def find_email_on_page(page_source):
 
     # Verwende die Funktion aus dem Modul, um valide E-Mails zu filtern
     valid_emails = [
-        email for email in cleaned_emails if email_helper.is_email_filtered(email)
+        email for email in cleaned_emails if email_helper.is_email_valid(email)
     ]
 
     return valid_emails[0] if valid_emails else None

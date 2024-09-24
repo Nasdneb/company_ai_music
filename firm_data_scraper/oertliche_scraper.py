@@ -11,7 +11,7 @@ import configparser
 from bs4 import BeautifulSoup
 from multiprocessing import Pool, cpu_count, Lock
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from . import email_helper
+from .helper import email_helper, scraper_helper
 from .models.customer_info import CustomerInfo
 import unicodedata
 import time
@@ -55,7 +55,6 @@ try:
         "https": f"https://{PROXY_CONFIG['username']}:{PROXY_CONFIG['password']}@{PROXY_CONFIG['endpoint']}:{PROXY_CONFIG['port']}",
     }
 
-    EXCLUDED_FRANCHISES = config.get("excluded_franchises", "franchises").split(", ")
 
 except FileNotFoundError:
     logging.error(f"Configuration file not found at {config_path}. Exiting.")
@@ -121,48 +120,9 @@ def is_company_unique(url, email):
     return "Item" not in response
 
 
-def normalize_string(s):
-    return re.sub(r"\W+", "", s).lower()
-
-
-def should_exclude_company(company_title):
-    normalized_company_title = normalize_string(company_title)
-    return any(
-        re.search(rf"\b{normalize_string(franchise)}\b", normalized_company_title)
-        for franchise in EXCLUDED_FRANCHISES
-    )
-
-
 def generate_company_id(url, email):
     identifier = url if url else email
     return hashlib.md5(identifier.encode()).hexdigest() if identifier else None
-
-
-def find_email_on_page(page_source):
-    EMAIL_REGEX = (
-        r"[a-zA-Z0-9._%+-]+(?:@|\(at\)|\[at\]|\s+at\s+)[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}"
-    )
-    emails = re.findall(EMAIL_REGEX, page_source, re.IGNORECASE)
-
-    # Clean emails and decode if necessary
-    cleaned_emails = []
-    for email in emails:
-        cleaned_email = email_helper.clean_email(email)
-        if "@" not in cleaned_email:
-            # Check if the email seems to be encoded with a Caesar shift (e.g., ROT13)
-            possible_decoded_email = email_helper.caesar_shift_decode(
-                cleaned_email, shift=13
-            )
-            if "@" in possible_decoded_email:
-                cleaned_email = possible_decoded_email
-        cleaned_emails.append(cleaned_email)
-
-    # Filter valid emails
-    valid_emails = [
-        email for email in cleaned_emails if email_helper.is_email_filtered(email)
-    ]
-
-    return valid_emails[0] if valid_emails else None
 
 
 def check_and_store_email(email, company_title, industry, url):
@@ -170,37 +130,6 @@ def check_and_store_email(email, company_title, industry, url):
     if company_id:
         customer = CustomerInfo(company_id, email, company_title, industry, url)
         customer.save_to_dynamodb()
-
-
-def visit_page_and_find_email(url, company_title):
-    try:
-        logging.info(f"Looking for email on company url: {url}")
-        response = requests.get(url, timeout=WAIT_TIMEOUT)
-        email = find_email_on_page(response.text)
-
-        if not email:
-            subpages = ["impressum", "impressum.html", "kontakt", "kontakt.html"]
-            for subpage in subpages:
-                subpage_url = f"{url.rstrip('/')}/{subpage}"
-                try:
-                    # logging.info(f"Visiting subpage: {subpage_url}")
-                    sub_response = requests.get(subpage_url, timeout=WAIT_TIMEOUT)
-                    email = find_email_on_page(sub_response.text)
-                    if email:
-                        break
-                except requests.RequestException as e:
-                    logging.error(f"Error visiting subpage {subpage_url}: {e}")
-
-        if email:
-            logging.info(f"Email found for {company_title}: {email}")
-        else:
-            logging.info(f"No email address found for: {company_title}")
-
-        return email
-
-    except requests.RequestException as e:
-        logging.error(f"Error visiting website {url}: {e}")
-        return None
 
 
 def custom_request(url, use_proxy=False):
@@ -242,7 +171,7 @@ def scrape_details_page(entry_url, industry):
             company_title = None
             return
 
-        if should_exclude_company(company_title):
+        if scraper_helper.should_exclude_company(company_title):
             logging.info(f"Excluded company: {company_title} (Industry: {industry})")
             return
 
@@ -266,7 +195,7 @@ def scrape_details_page(entry_url, industry):
 
         if not email and company_url:
             logging.info(f"Visiting company website: {company_url}")
-            email = visit_page_and_find_email(company_url, company_title)
+            email = scraper_helper.visit_page_and_find_email(company_url, company_title)
 
         if email:
             logging.info(f"Found email: {email} for {company_title}")
