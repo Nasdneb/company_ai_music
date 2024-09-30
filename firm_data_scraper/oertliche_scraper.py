@@ -4,6 +4,7 @@ import os
 import re
 import requests
 import boto3
+from boto3.dynamodb.conditions import Key
 import argparse
 import json
 import hashlib
@@ -109,15 +110,22 @@ def save_progress(industry, progress):
         logging.info(f"Progress saved for {industry}: {progress['recFrom']} recFrom")
 
 
-def is_company_unique(url, email):
-    test_string = url if url else email
-    if not test_string:
-        logging.error("Neither URL nor email provided for uniqueness check.")
+def is_company_unique(email, table):
+    """
+    Überprüft, ob eine E-Mail eindeutig ist, basierend auf der E-Mail-GSI in der echten DynamoDB-Tabelle.
+    """
+    if not email:
+        print("Keine E-Mail für den Eindeutigkeits-Check bereitgestellt.")
         return False
 
-    company_id = hashlib.md5(test_string.encode()).hexdigest()
-    response = table.get_item(Key={"company_id": company_id})
-    return "Item" not in response
+    # Suche nach dem Eintrag in der Tabelle unter Nutzung des E-Mail-GSI
+    response = table.query(
+        IndexName="email-index",  # GSI-Index für die E-Mail (achte auf den korrekten GSI-Namen in deiner Tabelle)
+        KeyConditionExpression=Key("email").eq(email),
+    )
+
+    # Rückgabe, ob das Unternehmen basierend auf der E-Mail eindeutig ist
+    return response["Count"] == 0
 
 
 def generate_company_id(url, email):

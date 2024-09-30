@@ -80,8 +80,6 @@ def find_email_on_page(page_source, old_email=None):
     cleaned_emails = []
     for email in emails:
         cleaned_email = email_helper.clean_email(email)
-        if email_helper.is_rot13_encoded(email):
-            cleaned_email = codecs.decode(email, "rot_13")
         cleaned_emails.append(cleaned_email)
 
     # Filter valid emails
