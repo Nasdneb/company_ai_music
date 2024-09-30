@@ -2,13 +2,13 @@ import email_helper
 from email_validator import validate_email, EmailNotValidError
 
 emails = [
-    "vasb@sbgb-trouneqg-wran.qr",
-    "obo.orvqfpung@nepbe.qr",
-    "backes-bau@backes-bau.de.",
-    "info@domain.com",
-    "info@domain.comwww",
-    "info@domain.com.au",
-    "info@domain.com.auwww",
+    "info@das-haarfrei-institut.comwww.das-haarfrei-institut.com",
+    "info@test.de.das-haarfrei-institut.com",
+    "info@tedddst.de",
+    "alexej.grohe@gmail.com",
+    "info@tool.co.uk",
+    "info@test.debeatwizard.de",
+    "info@tool.co.ukhttp://beatwizard.de",
 ]
 
 old = [
@@ -45,5 +45,6 @@ old = [
 
 
 for email in emails:
+    print(f"valid: {email_helper.is_email_valid(email)}")
     print("normal: " + email)
     print("cleaned: " + email_helper.clean_email(email))

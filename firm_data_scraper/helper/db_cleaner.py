@@ -414,8 +414,12 @@ def delete_duplicates(duplicates, max_workers=10):
 
 
 def main():
+    items = db_helper.fetch_items_concurrently()
+    print(f"{len(items)} items fetched")
+    write_to_csv("company_info", items)
+    print("written to csv")
     # create_csvs()
-    clean_database()
+    # clean_database()
 
 
 if __name__ == "__main__":

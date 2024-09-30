@@ -46,6 +46,7 @@ class EmailErrorCode(Enum):
     INVALID_ENCODING = 102
     INVALID_KEYWORD = 103
     VALID = 104
+    INVALID_FORMAT = 105
 
 
 # Zusätzliche unerwünschte Domains und Keywords
@@ -230,9 +231,17 @@ def is_email_valid(email):
     Prüft, ob die E-Mail den Filterkriterien entspricht.
     """
 
-    # TODO: tld-check raus, dafür rot13 check rein
-
     domain_check_result = email_domain_check(email)
+
+    # Splitte die E-Mail in Benutzerteil und Domainteil
+    local_part, domain_part = email.split("@")
+
+    # Prüfen, ob im Domainteil "www" vorkommt
+    if "www" in domain_part:
+        return False, EmailErrorCode.INVALID_DOMAIN
+        # Prüfen, ob im Domainteil "www" vorkommt
+    if "http" in domain_part:
+        return False, EmailErrorCode.INVALID_DOMAIN
 
     if starts_with_invalid_sequence(email):
         # print(f"invalid start sequence false")
@@ -412,6 +421,13 @@ def clean_email(email):
     # Remove 'Email:', 'E-Mail:', or similar labels
     username = re.sub(r"^(Email:|E-Mail:)", "", username, flags=re.IGNORECASE)
 
+    # Prüfen, ob 'www' im Domainteil enthalten ist
+    if "www" in domain:
+        # Finde die Position von 'www' und schneide die Domain bis dorthin ab
+        domain = domain.split("www")[0]
+    if "http" in domain:
+        # Finde die Position von 'www' und schneide die Domain bis dorthin ab
+        domain = domain.split("http")[0]
     domain = strip_extra_text(domain)
 
     # Reassemble the cleaned email
