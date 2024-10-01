@@ -2,6 +2,7 @@ from . import email_helper, scraper_helper
 import boto3
 import concurrent.futures
 from tqdm import tqdm
+from boto3.dynamodb.conditions import Key
 
 # Anzahl der Threads/Segmente, die parallelisiert werden
 TOTAL_SEGMENTS = 10
@@ -24,12 +25,56 @@ def update_email_in_db(company_id, new_email):
     return response
 
 
+def update_email_status_in_db(
+    company_id, email_status, sub_status, last_known_activity
+):
+    """
+    Aktualisiert den E-Mail Status und den Sub-Status in der DynamoDB-Tabelle.
+    """
+    response = table.update_item(
+        Key={"company_id": company_id},
+        UpdateExpression="set email_status = :e, email_sub_status = :s, last_known_activity = :l",
+        ExpressionAttributeValues={
+            ":e": email_status,
+            ":s": sub_status,
+            ":l": last_known_activity,
+        },
+        ReturnValues="UPDATED_NEW",
+    )
+    return response
+
+
 def delete_item_in_db(company_id):
     """
     Löscht ein Item basierend auf company_id in der DynamoDB-Tabelle.
     """
     response = table.delete_item(Key={"company_id": company_id})
     return response
+
+
+def delete_item_by_email(email):
+    """
+    Löscht ein Item basierend auf der E-Mail-Adresse mithilfe der GSI.
+    """
+    # Schritt 1: Abrufen des Items mithilfe des Email-GSI
+    response = table.query(
+        IndexName="email-index",  # Der Name des GSI, der für die E-Mail-Adresse definiert ist
+        KeyConditionExpression=Key("email").eq(email),
+    )
+
+    # Überprüfen, ob das Item existiert
+    items = response.get("Items", [])
+    if not items:
+        print(f"Kein Item mit der E-Mail-Adresse {email} gefunden.")
+        return None
+
+    # Schritt 2: Löschen des Items basierend auf company_id (Primärschlüssel)
+    company_id = items[0][
+        "company_id"
+    ]  # Nehme an, dass company_id der Primärschlüssel ist
+    delete_response = table.delete_item(Key={"company_id": company_id})
+
+    return delete_response
 
 
 def fetch_segment(segment, total_segments):

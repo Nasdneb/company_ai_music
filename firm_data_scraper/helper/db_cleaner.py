@@ -232,26 +232,45 @@ def create_csvs(check_franchises=False):
     print(f"Anzahl gesäuberter emails: {len(cleaned_emails)}")
 
 
-def clean_database():
+def update_email_status():
     delete_list = []
     update_list = []
 
     # Einlesen der CSV-Dateien
     # franchises = read_from_csv("filtered_franchises")
     # print(f"franchises: {len(franchises)}")
-    to_delete_companies = read_from_csv("companies_to_delete")
-    print(f"to_delete_companies: {len(to_delete_companies)}")
-    # delete_list.extend(franchises)
-    delete_list.extend(to_delete_companies)
-    print(f"delete_list: {len(delete_list)}")
+    # invalid = read_from_csv("company_info_invalid")
+    # spam = read_from_csv("company_info_spamtrap")
+    reject = read_from_csv("company_info_rejected")
+    # abuse = read_from_csv("company_info_abuse")
 
-    cleaned_emails = read_from_csv("cleaned_emails")
-    print(f"cleaned_emails: {len(cleaned_emails)}")
-    # better_emails = read_from_csv("new_emails")
-    # print(f"better_emails: {len(better_emails)}")
-    update_list.extend(cleaned_emails)
-    # update_list.extend(better_emails)
-    print(f"update_list: {len(update_list)}")
+    # print(f"invalid : {len(invalid)}")
+    # print(f"spam : {len(spam)}")
+    print(f"reject : {len(reject)}")
+    # print(f"abuse : {len(abuse)}")
+
+    # delete_list.extend(invalid)
+    # delete_list.extend(spam)
+    # delete_list.extend(abuse)
+
+    # print(f"delete_list: {len(delete_list)}")
+
+    """valid = read_from_csv("company_info_valid")
+    catch_all = read_from_csv("company_info_catch_all")
+    role_based = read_from_csv("company_info_donotmail")
+    unknown = read_from_csv("company_info_unknown")
+
+    print(f"valid: {len(valid)}")
+    print(f"catch_all: {len(catch_all)}")
+    print(f"role_based: {len(role_based)}")
+    print(f"unknown: {len(unknown)}")
+
+    update_list.extend(valid)
+    update_list.extend(catch_all)
+    update_list.extend(role_based)
+    update_list.extend(unknown)"""
+
+    # print(f"update_list: {len(update_list)}")
 
     # Progress Bar initialisieren
     total_tasks = len(update_list) + len(delete_list)
@@ -262,9 +281,11 @@ def clean_database():
             # Update-E-Mails parallel ausführen
             update_futures = [
                 executor.submit(
-                    db_helper.update_email_in_db,
+                    db_helper.update_email_status_in_db,
                     item.get("company_id"),
-                    item.get("email"),
+                    item.get("ZB Status"),
+                    item.get("ZB Sub status"),
+                    item.get("ZB Last Known Activity"),
                 )
                 for item in update_list
             ]
@@ -273,6 +294,14 @@ def clean_database():
             delete_futures = [
                 executor.submit(db_helper.delete_item_in_db, item.get("company_id"))
                 for item in delete_list
+            ]
+
+            # Löschungen parallel ausführen
+            delete_futures = [
+                executor.submit(
+                    db_helper.delete_item_by_email, item.get("Email Address")
+                )
+                for item in reject
             ]
 
             # Warte auf abgeschlossene Tasks und aktualisiere die Progress Bar
@@ -414,12 +443,7 @@ def delete_duplicates(duplicates, max_workers=10):
 
 
 def main():
-    items = db_helper.fetch_items_concurrently()
-    print(f"{len(items)} items fetched")
-    write_to_csv("company_info", items)
-    print("written to csv")
-    # create_csvs()
-    # clean_database()
+    update_email_status()
 
 
 if __name__ == "__main__":
