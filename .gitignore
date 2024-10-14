@@ -93,3 +93,4 @@ $RECYCLE.BIN/
 /firm_data_scraper/oertliche_progress/
 /firm_data_scraper/test/
 /old_csv's
+sendgrid.env

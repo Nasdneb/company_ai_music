@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="de">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ihr Firmensong von Beatwizard</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background-color: #f4f4f4;
+            padding: 0;
+        }
+
+        .email-container {
+            width: 100%;
+            max-width: 600px;
+            margin: 0 auto;
+            background-color: #ffffff;
+            border-radius: 8px;
+            box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+        }
+
+        .header {
+            text-align: center;
+            padding: 20px;
+            background-color: #3d82c4;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            color: white;
+            margin: 0;
+        }
+
+        .logo-container {
+            background-color: #ffffff;
+            text-align: center;
+            padding: 20px 0;
+        }
+
+        .logo-container img {
+            width: 200px;
+            height: auto;
+        }
+
+        .content {
+            padding: 30px;
+            text-align: center;
+        }
+
+        .content p {
+            font-size: 16px;
+            color: #333333;
+            line-height: 1.5;
+        }
+
+        .content .greeting {
+            font-size: 22px;
+            font-weight: bold;
+            margin-bottom: 20px;
+        }
+
+        .buttons {
+            margin: 20px 0;
+        }
+
+        .btn {
+            background-color: #1d72b8;
+            color: white;
+            text-decoration: none;
+            padding: 15px 30px;
+            border-radius: 5px;
+            font-size: 16px;
+            display: inline-block;
+            margin: 10px;
+            transition: background-color 0.3s ease;
+        }
+
+        .btn:hover {
+            background-color: #155a8a;
+        }
+
+        .footer {
+            padding: 20px;
+            text-align: center;
+            background-color: #f4f4f4;
+            color: #666666;
+            font-size: 14px;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="email-container">
+        <!-- Header Section with Title -->
+        <div class="header">
+            <h1>🎵 Ihr Firmensong von Beatwizard ist da! 🎵</h1>
+        </div>
+
+        <!-- Logo Section -->
+        <div class="logo-container">
+            <img src="https://beatwizard.de/wp-content/uploads/2024/09/BEATWIZAR-LOGO.png" alt="Beatwizard Logo">
+        </div>
+
+        <!-- Body Content -->
+        <div class="content">
+            <p class="greeting">Hallo,</p>
+            <p>Wir freuen uns, Ihnen heute einen exklusiven Probesong für Ihr Unternehmen präsentieren zu dürfen! Dieser
+                Song ist individuell auf Ihre Firma zugeschnitten und gibt einen ersten Eindruck davon, wie Ihr finaler
+                Firmensong klingen könnte.</p>
+
+            <!-- Alternativer Link zum Hören des Songs -->
+            <p>Sie können die ersten 15 Sekunden des Songs direkt über den folgenden Link anhören:</p>
+            <div class="buttons">
+                <a href="{{test_song_url}}" class="btn">🎧 Probesong jetzt anhören</a>
+            </div>
+
+            <!-- Kauf-Link -->
+            <p>Hat Ihnen der Song gefallen? Sichern Sie Ihren Song jetzt zum Vorteilspreis:</p>
+            <div class="buttons">
+                <a href="{{buy_song_url}}" class="btn">💼 Zum Shop</a>
+            </div>
+
+            <!-- Abschließender Text -->
+            <p>Der Songtext, oder Stil passt noch nicht ganz? Kein Problem! Sobald Sie den Song erwerben, können Sie
+                Änderungen durchführen!</p>
+            <p>Mit freundlichen Grüßen,</p>
+            <p>Ihr Beatwizard-Team ✨</p>
+        </div>
+
+        <!-- Footer -->
+        <div class="footer">
+            <p>&copy; 2024 Beatwizard. Alle Rechte vorbehalten.</p>
+            <p><a href="{{unsubscribe}}">Abmelden</a></p>
+        </div>
+    </div>
+</body>
+
+</html>

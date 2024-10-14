@@ -1,0 +1,22 @@
+🎵 Ihr Probesong von Beatwizard ist da! 🎵
+
+Hallo,
+
+Wir freuen uns, Ihnen heute einen exklusiven Probesong für Ihr Unternehmen präsentieren zu dürfen! 
+Dieser Song ist individuell auf Ihre Firma zugeschnitten und gibt einen ersten Eindruck davon, wie Ihr finaler Firmensong klingen könnte.
+
+Sie können die ersten 15 Sekunden ihres Songs direkt über den folgenden Link anhören:
+Probesong jetzt anhören: {{test_song_url}}
+
+Haben wir Ihr Interesse geweckt? Wenn Ihnen der Song gefällt, können Sie über den folgenden Link den finalen Firmensong erwerben:
+Zum Shop: {{buy_song_url}}
+
+Falls Sie Fragen oder Änderungswünsche zum Song haben, zögern Sie nicht, uns zu kontaktieren. Wir freuen uns auf Ihre Rückmeldung!
+
+Mit freundlichen Grüßen,
+Ihr Beatwizard-Team ✨
+
+------------------------------------------------------
+© 2024 Beatwizard. Alle Rechte vorbehalten.
+
+Zum Abmelden klicken Sie hier: {{unsubscribe}} 
