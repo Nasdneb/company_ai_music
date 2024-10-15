@@ -99,16 +99,16 @@ def get_song_url_with_retry(song_ids, max_attempts=6):
     return None
 
 
-def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
+def download_excerpt(song_url, output_path, estimated_bitrate_kbps=192):
     try:
         # Starte den Stream-Download
         response = requests.get(song_url, stream=True, allow_redirects=True)
 
         if response.status_code == 200:
-            # Berechne die Datenmenge, die für 15 Sekunden benötigt wird (in KB)
-            bytes_to_download = (estimated_bitrate_kbps * 15 * 1024) // 8
+            # Berechne die Datenmenge, die für 20 Sekunden benötigt wird (in KB)
+            bytes_to_download = (estimated_bitrate_kbps * 20 * 1024) // 8
 
-            print(f"Erwartete Downloadgröße für 15 Sekunden: {bytes_to_download} Bytes")
+            print(f"Erwartete Downloadgröße für 20 Sekunden: {bytes_to_download} Bytes")
 
             downloaded_bytes = 0
             with open(output_path, "wb") as f:
@@ -156,10 +156,8 @@ def generate_and_store_music(entry):
             else:
                 print(f"No Song URL found")
 
-            song_url1 = f"https://cdn1.suno.ai/{song_ids[0]}.mp3"
-            song_url2 = f"https://cdn1.suno.ai/{song_ids[1]}.mp3"
             excerpt_url = f"{s3.meta.endpoint_url}/song-excerpts/{excerpt_key}"
-            update_dynamodb(entry["company_id"], song_url1, song_url2, excerpt_url)
+            update_dynamodb(entry["company_id"], song_ids[0], song_ids[1], excerpt_url)
             save_progress(entry["company_id"])
         else:
             print("Keine Song-IDs vorhanden.")
@@ -172,7 +170,7 @@ def update_dynamodb(company_id, song1_key, song2_key, song_excerpt_url):
     table = dynamodb.Table(table_name)
     table.update_item(
         Key={"company_id": company_id},
-        UpdateExpression="SET song1_url = :key1, song2_url = :key2, song_excerpt_url = :excerpt",
+        UpdateExpression="SET song1_id = :key1, song2_id = :key2, song_excerpt_url = :excerpt",
         ExpressionAttributeValues={
             ":key1": song1_key,
             ":key2": song2_key,
