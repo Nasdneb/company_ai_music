@@ -3,13 +3,22 @@ import boto3
 import concurrent.futures
 from tqdm import tqdm
 from boto3.dynamodb.conditions import Key
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from boto3.dynamodb.types import TypeDeserializer
 
 # Anzahl der Threads/Segmente, die parallelisiert werden
 TOTAL_SEGMENTS = 10
 
+deserializer = TypeDeserializer()
+
 # DynamoDB client initialisieren
 dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table("company_info")
+
+
+def deserialize_dynamodb_item(item):
+    # Wandelt ein DynamoDB Item in ein natives Python-Dictionary um
+    return {k: deserializer.deserialize(v) for k, v in item.items()}
 
 
 def update_email_in_db(company_id, new_email):
@@ -42,6 +51,22 @@ def update_email_status_in_db(
         ReturnValues="UPDATED_NEW",
     )
     return response
+
+
+# Item anhand eines Attributs scannen
+def scan_item_by_attribute(attribute_name, attribute_value):
+    try:
+        response = table.scan(
+            FilterExpression=boto3.dynamodb.conditions.Attr(attribute_name).contains(
+                attribute_value
+            )
+        )
+        return response.get(
+            "Items"
+        )  # Liste der gefundenen Items oder leer, falls nichts gefunden
+    except Exception as e:
+        print(f"Fehler bei der Abfrage: {e}")
+        return []
 
 
 def delete_item_in_db(company_id):
@@ -77,6 +102,56 @@ def delete_item_by_email(email):
     return delete_response
 
 
+def remove_attributes(item, attributes_to_remove):
+    # Nutze den Schlüssel des Items (z.B. company_id oder einen anderen Primärschlüssel)
+    key = {
+        "company_id": item["company_id"]
+    }  # Passe den Primärschlüssel an deine Tabelle an
+
+    # Entferne die Attribute mit UpdateItem
+    update_expression = "REMOVE " + ", ".join(attributes_to_remove)
+    try:
+        table.update_item(Key=key, UpdateExpression=update_expression)
+    except Exception as e:
+        print(
+            f"Fehler beim Löschen der Attribute für company_id: {item['company_id']}: {e}"
+        )
+
+
+def get_items_by_company_ids(company_ids):
+    try:
+        table_name = "company_info"
+
+        # BatchGetItem-Abfrage erstellen
+        keys = [{"company_id": company_id} for company_id in company_ids]
+
+        # Aufruf von BatchGetItem
+        response = dynamodb.batch_get_item(RequestItems={table_name: {"Keys": keys}})
+
+        # Gefundene Items
+        raw_items = response["Responses"].get(table_name, [])
+
+        return raw_items
+
+    except Exception as e:
+        print(f"Fehler bei der Abfrage: {e}")
+        return []
+
+
+def clean_items_multithreaded(attributes_to_remove, items, max_workers=10):
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        # Nutze tqdm für den Fortschrittsbalken
+        futures = [
+            executor.submit(remove_attributes, item, attributes_to_remove)
+            for item in items
+        ]
+
+        with tqdm(total=len(futures)) as pbar:
+            for future in as_completed(futures):
+                result = future.result()
+                pbar.update(1)  # Fortschrittsanzeige aktualisieren
+
+
 def fetch_segment(segment, total_segments):
     """
     Führt den Scan eines bestimmten Segments in der DynamoDB-Tabelle durch.
@@ -86,16 +161,15 @@ def fetch_segment(segment, total_segments):
 
     # Expression Attribute Names, um reservierte Schlüsselwörter wie "url" zu umgehen
     expression_attribute_names = {
-        "#email": "email",
-        "#url": "url",
         "#company_id": "company_id",
         "#company_title": "company_title",
+        "#industry": "industry",
     }
 
     response = table.scan(
         Segment=segment,
         TotalSegments=total_segments,
-        ProjectionExpression="#email, #url, #company_id, #company_title",  # Platzhalter für reservierte Namen
+        ProjectionExpression="#company_id, #company_title, #industry",  # Platzhalter für reservierte Namen
         ExpressionAttributeNames=expression_attribute_names,  # Zuordnung der Platzhalter
     )
 
@@ -106,7 +180,7 @@ def fetch_segment(segment, total_segments):
                 Segment=segment,
                 TotalSegments=total_segments,
                 ExclusiveStartKey=response["LastEvaluatedKey"],
-                ProjectionExpression="#email, #url, #company_id, #company_title",
+                ProjectionExpression="#company_id, #company_title, #industry",
                 ExpressionAttributeNames=expression_attribute_names,  # Zuordnung der Platzhalter
             )
         else:
@@ -127,7 +201,7 @@ def fetch_items_concurrently(total_segments=TOTAL_SEGMENTS):
             for segment in range(total_segments)
         }
         # Sammle die Ergebnisse, sobald sie fertig sind
-        with tqdm(total=204800, desc="Hole items...") as pbar:
+        with tqdm(total=160779, desc="Hole items...") as pbar:
             for future in concurrent.futures.as_completed(future_to_segment):
                 items.extend(future.result())
                 pbar.update(len(future.result()))

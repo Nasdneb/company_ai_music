@@ -2,7 +2,9 @@ from pydub import AudioSegment
 import os
 
 
-def create_snippet_with_fade_out(input_path, fade_out_duration=3000, bitrate="192k"):
+def create_snippet_with_fade_out(
+    input_path, seconds=20, fade_out_duration=3000, bitrate="192k"
+):
     # Ersetze das Tilde-Zeichen (~) mit dem tatsächlichen Home-Verzeichnis
     input_path = os.path.expanduser(input_path)
 
@@ -11,7 +13,7 @@ def create_snippet_with_fade_out(input_path, fade_out_duration=3000, bitrate="19
 
     # Definiere den Start und die Länge des Ausschnitts (in Millisekunden)
     start_time = 0  # Start bei 0 Sekunden
-    end_time = 15 * 1000  # 15 Sekunden
+    end_time = seconds * 1000  # Sekunden
 
     # Schneide den Ausschnitt aus der MP3-Datei
     audio_snippet = audio[start_time:end_time]
@@ -28,3 +30,6 @@ def create_snippet_with_fade_out(input_path, fade_out_duration=3000, bitrate="19
 
     # Gib den Pfad zur gekürzten Version zurück
     return output_path
+
+
+create_snippet_with_fade_out("Ein Lied für BenTech.mp3")

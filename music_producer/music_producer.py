@@ -4,10 +4,24 @@ import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
+import threading
 from . import excerpt_generator
 from urllib.parse import quote
 from random import randint
 import time
+import uuid
+import logging
+
+# Logging mit PID initialisieren
+logging.basicConfig(
+    level=logging.DEBUG,
+    format="%(asctime)s - %(levelname)s - %(process)d - %(message)s",
+)
+
+logging.getLogger("boto3").setLevel(logging.WARNING)
+logging.getLogger("requests").setLevel(logging.WARNING)
+logging.getLogger("urllib3").setLevel(logging.WARNING)
+logging.getLogger("botocore").setLevel(logging.WARNING)
 
 # DynamoDB und S3 initialisieren
 dynamodb = boto3.resource("dynamodb")
@@ -18,6 +32,18 @@ table_name = "company_info"
 progress_file = "songs_progress.json"
 num_workers = 10
 debug_mode = True
+seq = False
+# Semaphore, das maximal 3 gleichzeitige Anfragen zulässt
+semaphore = threading.Semaphore(3)
+
+piapi_key = "8d375925086b0b6b1d47adf66724077612932a2f11fc52b7e0dc5c3796bfcff4"
+
+# vercel
+vercel = "https://suno-api-sage-phi.vercel.app"
+# local
+localhost = "http://localhost:3000"
+
+host = localhost
 
 
 # Lade Fortschritt
@@ -47,9 +73,41 @@ def save_song_locally(song_content, filename="song.mp3"):
     return song_path
 
 
+def get_song_info_piapi(task_id):
+    # Basis-URL für den GET-Request
+    url = f"https://api.piapi.ai/api/v1/task/{task_id}"
+    headers = {"x-api-key": piapi_key}
+    try:
+        response = requests.get(url, headers=headers)
+        return response.json()
+    except Exception as e:
+        print(f"Es ist ein Fehler aufgetreten: {e}")
+        return None
+
+
+def get_song_ids_with_retry_piapi(task_id, max_attempts=5):
+    attempt = 0
+    song_urls = None
+
+    while attempt < max_attempts:
+        # Basis-URL für den GET-Request
+        song_infos = get_song_info_piapi(task_id)
+
+        if song_infos:
+            return list(song_infos["data"]["output"]["clips"].keys())
+
+        # Warte 3 sekunden
+        logging.info(
+            f"<get_song_ids> Versuch {attempt + 1} fehlgeschlagen, warte 2 Sekunden..."
+        )
+        time.sleep(2)
+
+        attempt += 1
+
+
 def get_song_info(song_ids):
     # Basis-URL für den GET-Request
-    base_url = "http://localhost:3000/api/get"
+    base_url = f"{host}/api/get"
 
     # Die Song-IDs als durch "," getrennten String formatieren
     ids_string = ",".join(song_ids)
@@ -66,21 +124,50 @@ def get_song_info(song_ids):
     }
 
     try:
-        # HTTP GET-Anfrage senden
-        response = requests.get(full_url, headers=headers)
+        with semaphore:
+            # HTTP GET-Anfrage senden
+            response = requests.get(full_url, headers=headers)
 
-        if response.status_code == 200:
-            return response.json()
-        else:
-            print(f"Fehler bei der Anfrage: {response.status_code}")
-            print(response.text)
-            return None
+            if response.status_code == 200:
+                return response.json()
+            else:
+                print(f"Fehler bei der Anfrage: {response.status_code}")
+                print(response.text)
+                return None
     except Exception as e:
         print(f"Es ist ein Fehler aufgetreten: {e}")
         return None
 
 
-def get_song_url_with_retry(song_ids, max_attempts=6):
+def get_song_url_with_retry_piapi(task_id, max_attempts=8):
+    attempt = 0
+    song_urls = None
+
+    while attempt < max_attempts:
+        song_infos = get_song_info_piapi(task_id)
+
+        clips = list(song_infos["data"]["output"]["clips"].items())
+
+        # Den ersten Clip über den Index extrahieren
+        first_clip = clips[0]
+        clip_id, clip_data = first_clip
+        audio_url = clip_data["audio_url"]
+
+        if audio_url:
+            return audio_url
+
+        # Warte 3 sekunden
+        logging.info(
+            f"<get_audio_url> Versuch {attempt + 1} fehlgeschlagen, warte 3 Sekunden..."
+        )
+        time.sleep(3)
+
+        attempt += 1
+
+    return None
+
+
+def get_song_url_with_retry(song_ids, max_attempts=8):
     attempt = 0
     song_urls = None
 
@@ -99,8 +186,35 @@ def get_song_url_with_retry(song_ids, max_attempts=6):
     return None
 
 
-def download_excerpt(song_url, output_path, estimated_bitrate_kbps=192):
+def check_song_completed(song_ids, start_time):
+    attempt = 0
+    song_urls = None
+
+    while True:
+        song_infos = get_song_info(song_ids)
+        middle_time = time.time() - start_time
+        print(f"time passed: {middle_time:.2f}s")
+        print(f"song status: {song_infos[0]["status"]}")
+        if song_infos[0]["status"] == "complete":
+            return
+
+        # Warte 3 sekunden
+        print(f"Versuch {attempt + 1} fehlgeschlagen, warte 3 Sekunden...")
+        time.sleep(3)
+
+        attempt += 1
+
+    return None
+
+
+def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
     try:
+        # Verzeichnis erstellen, falls es nicht existiert
+        directory = os.path.dirname(output_path)
+        if not os.path.exists(directory):
+            os.makedirs(directory)
+            print(f"Verzeichnis '{directory}' erstellt.")
+
         # Starte den Stream-Download
         response = requests.get(song_url, stream=True, allow_redirects=True)
 
@@ -118,10 +232,10 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=192):
                         f.write(chunk)
                         downloaded_bytes += len(chunk)
 
-                        # Wenn wir genug Bytes für die ersten 15 Sekunden heruntergeladen haben, stoppen
+                        # Wenn wir genug Bytes für die ersten 20 Sekunden heruntergeladen haben, stoppen
                         if downloaded_bytes >= bytes_to_download:
                             print(
-                                f"Download der ersten 15 Sekunden abgeschlossen. Bytes heruntergeladen: {downloaded_bytes}"
+                                f"Download der ersten 20 Sekunden abgeschlossen. Bytes heruntergeladen: {downloaded_bytes}"
                             )
                             break
         else:
@@ -135,46 +249,79 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=192):
 
 # Musik generieren und in DynamoDB speichern
 def generate_and_store_music(entry):
+    logging.info(f"starting generation for {entry["company_title"]}")
+    start_time = time.time()
     try:
-        prompt = f"Firmenmusik für Firma {entry['company_title']} aus der Branche {entry['industry']} im Stil von Pop-Rock auf deutsch"
+        # Worker-ID für den Dateinamen generieren
+        worker_id = threading.current_thread().name
+
+        prompt = f"Firmenmusik für {entry["company_title"]} aus Branche {entry["industry"]} auf deutsch. Charts, Pop-Rock, Eingängig, Optimistisch"
         # Musikproduktion über Suno API
-        song_ids = generate_music(prompt)
-        if song_ids:
+        task_id = generate_music_piapi(prompt)
+
+        if task_id:
+            # 30 sekunden auf streaming bereitschaft warten
+            logging.info("waiting 30 seconds...")
+            time.sleep(30)
             excerpt_url = None
-            song_url = get_song_url_with_retry(song_ids)
-            excerpt_key = f"{song_ids[0]}_excerpt"
+            song_ids = get_song_ids_with_retry_piapi(task_id)
+            if not song_ids:
+                logging.error(f"error retrieving song IDs for task ID {task_id}")
+                return
+            song_url = get_song_url_with_retry_piapi(task_id)
+            excerpt_key = f"{song_ids[0]}_excerpt.mp3"
 
             if song_url:
-                excerpt_path = "excerpt.mp3"
+                # Generiere einen eindeutigen Dateinamen für jeden Worker
+                unique_filename = f"{worker_id}_{uuid.uuid4().hex[:8]}_excerpt.mp3"
+                excerpt_path = f"/tmp/{unique_filename}"
+
+                # Lade den Song-Excerpt herunter
                 download_excerpt(song_url, excerpt_path)
 
+                # Speichere den Excerpt in S3
                 with open(excerpt_path, "rb") as excerpt_file:
                     s3.put_object(
                         Bucket="song-excerpts", Key=excerpt_key, Body=excerpt_file
                     )
+                # Erstelle die URL des Excerpts in S3
+                excerpt_url = f"{s3.meta.endpoint_url}/song-excerpts/{excerpt_key}"
+                # Entferne die temporäre Datei nach dem Hochladen
                 os.remove(excerpt_path)
             else:
-                print(f"No Song URL found")
+                logging.warning(f"No Song URL found for task_id {task_id}")
 
-            excerpt_url = f"{s3.meta.endpoint_url}/song-excerpts/{excerpt_key}"
+            # Aktualisiere DynamoDB mit der Excerpt-URL
             update_dynamodb(entry["company_id"], song_ids[0], song_ids[1], excerpt_url)
-            save_progress(entry["company_id"])
+
+            processing_time = time.time() - start_time
+            logging.info(
+                f"db and progress saved for {entry['company_title']}: {processing_time:.2f}"
+            )
         else:
-            print("Keine Song-IDs vorhanden.")
+            logging.error("Keine Task ID erhalten")
+            return time.time() - start_time
+
     except Exception as e:
-        print(f"Fehler bei der Verarbeitung von {entry['company_id']}: {e}")
+        logging.error(f"Fehler bei der Verarbeitung von {entry['company_id']}: {e}")
+        return time.time() - start_time
 
 
 # DynamoDB-Update
 def update_dynamodb(company_id, song1_key, song2_key, song_excerpt_url):
+    # Aktuellen Unix-Timestamp erhalten (Sekunden seit 1. Januar 1970)
+    current_timestamp = int(time.time())
+
+    # Update in DynamoDB durchführen
     table = dynamodb.Table(table_name)
     table.update_item(
         Key={"company_id": company_id},
-        UpdateExpression="SET song1_id = :key1, song2_id = :key2, song_excerpt_url = :excerpt",
+        UpdateExpression="SET song1_id = :key1, song2_id = :key2, song_excerpt_url = :excerpt, song_produced = :produced",
         ExpressionAttributeValues={
             ":key1": song1_key,
             ":key2": song2_key,
             ":excerpt": song_excerpt_url,
+            ":produced": current_timestamp,  # Aktueller Timestamp
         },
     )
 
@@ -191,7 +338,7 @@ def fetch_companies_from_dynamodb(last_company_id, batch_size):
 
 # Musik mit der Suno API generieren
 def generate_songtext(prompt):
-    url = "https://suno-api-mu-sable.vercel.app/api/generate_lyrics"
+    url = f"{host}/api/generate_lyrics"
     payload = {"prompt": prompt}
     headers = {
         "Content-Type": "application/json",
@@ -212,7 +359,7 @@ def generate_songtext(prompt):
 
 # Musik mit der Suno API generieren
 def generate_music(prompt):
-    url = "http://localhost:3000/api/generate"
+    url = f"{host}/api/generate"
     payload = {
         "prompt": prompt,
         "make_instrumental": False,
@@ -239,29 +386,137 @@ def generate_music(prompt):
         return []
 
 
+# Musik mit der Topmediai API generieren
+def generate_music_topmedia(prompt):
+    apikey = "712a818bb41041fea2e7d1b767fb7bc7"
+    url = "https://api.topmediai.com/v1/music"
+    payload = {
+        "is_auto": 1,
+        "prompt": prompt,
+        "lyrics": "",
+        "title": "",
+        "instrumental": 0,
+    }
+    headers = {
+        "x-api-key": "712a818bb41041fea2e7d1b767fb7bc7",
+        "Content-Type": "application/json",
+        "accept": "application/json",  # Optionaler Header wie in deinem cURL-Beispiel
+    }
+    try:
+        response = requests.post(url, json=payload, headers=headers)
+        if response.status_code == 200:
+            result = response.json()
+            item_uuids = [item["item_uuid"] for item in result["data"]]
+            print("Generierte Song-IDs:", item_uuids)
+            return item_uuids
+        else:
+            print(f"Fehler bei der Anfrage: {response.status_code}")
+            print(response.text)
+            return []
+    except Exception as e:
+        print(f"Es ist ein Fehler aufgetreten: {e}")
+        return []
+
+
+def generate_music_piapi(prompt):
+    start_time = time.time()
+    endpoint = "https://api.piapi.ai/api/v1/task"
+    headers = {"X-API-KEY": piapi_key}
+    data = {
+        "model": "suno",
+        "task_type": "generate_music",
+        "input": {
+            "gpt_description_prompt": prompt,
+            "make_instrumental": False,
+            "model_version": "chirp-v3-5",
+        },
+        "config": {
+            "service_mode": "public",
+            "webhook_config": {"endpoint": "", "secret": ""},
+        },
+    }
+
+    try:
+        response = requests.post(endpoint, headers=headers, json=data)
+        response_data = response.json()
+
+        # Task ID extrahieren
+        return response_data["data"]["task_id"]
+    except Exception as e:
+        logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
+        return []
+
+
+def test_song_time():
+    start_time = time.time()
+    song_ids = generate_music_topmedia("a really heavy heavy heavy metal song!!!")
+
+    end_time = time.time() - start_time
+    print(f"it took {end_time:.2f} seconds")
+
+
+def test_stream():
+    start_time = time.time()
+    excerpt_path = "/tmp/excepert.mp3"
+    download_excerpt(
+        "https://s3.eu-north-1.amazonaws.com/song-excerpts/612fb66e-b9bf-4423-a874-7860573d04cc_excerpt",
+        excerpt_path,
+    )
+    os.remove(excerpt_path)
+    end_time = time.time() - start_time
+    print(f"it took {end_time:.2f} seconds")
+
+
 # Hauptprozess
 def main():
     last_company_id = load_progress()
-    batch_size = (
-        2 if debug_mode else 100
-    )  # Begrenze die Anzahl der Einträge im Debug-Modus
+    batch_size = num_workers  # Begrenze die Anzahl der Einträge im Debug-Modus
 
-    if debug_mode:
-        print("DEBUG-MODUS: Verarbeite sequentiell 2 Einträge")
-        companies, _ = fetch_companies_from_dynamodb(last_company_id, batch_size)
+    if seq:
+        print(f"SEQUENTIELLE Verarbeitung von {batch_size} Einträgen")
+        companies, last_evaluated_key = fetch_companies_from_dynamodb(
+            last_company_id, batch_size
+        )
+
+        # Sequentielle Verarbeitung
         for company in companies:
-            # Zeit vor der Verarbeitung erfassen
-            start_time = time.time()
-            # Musik generieren und speichern
-            generate_and_store_music(company)
-            # Zeit nach der Verarbeitung erfassen
-            end_time = time.time()
-            # Dauer der Verarbeitung berechnen
-            processing_time = end_time - start_time
-            # Ausgabe der verarbeiteten Zeit
-            print(
-                f"Verarbeitung für Company {company['company_title']} dauerte: {processing_time:.2f} Sekunden"
-            )
+            try:
+                generate_and_store_music(company)
+                save_progress(company["company_id"])
+            except Exception as e:
+                logging.error(
+                    f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
+                )
+        return
+
+    elif debug_mode:
+        logging.info(
+            f"DEBUG-MODUS: Verarbeite parallel {batch_size} Einträge mit {num_workers} Threads"
+        )
+        companies, last_evaluated_key = fetch_companies_from_dynamodb(
+            last_company_id, batch_size
+        )
+
+        # Parallelisierte Verarbeitung mit ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+            future_to_company = {
+                executor.submit(generate_and_store_music, company): company
+                for company in companies
+            }
+
+        # Warten auf den Abschluss der Worker
+        for future in as_completed(future_to_company):
+            company = future_to_company[future]
+            try:
+                future.result()  # Ergebnis der Verarbeitung abwarten
+            except Exception as e:
+                logging.error(
+                    f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
+                )
+
+        # Fortschritt speichern
+        save_progress(last_evaluated_key["company_id"] if last_evaluated_key else None)
+
     else:
         with ThreadPoolExecutor(max_workers=num_workers) as executor:
             while True:
@@ -269,20 +524,30 @@ def main():
                     last_company_id, batch_size
                 )
                 if not companies:
-                    print("Alle Unternehmen sind verarbeitet.")
+                    logging.info("Alle Unternehmen sind verarbeitet.")
                     break
+
+                # Parallele Verarbeitung der Jobs
                 future_to_company = {
                     executor.submit(generate_and_store_music, company): company
                     for company in companies
                 }
+
+                # Überwachung der Worker
                 for future in as_completed(future_to_company):
                     company = future_to_company[future]
                     try:
                         future.result()
                     except Exception as e:
-                        print(
+                        logging.error(
                             f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
                         )
+
+                # Fortschritt speichern
+                save_progress(
+                    last_evaluated_key["company_id"] if last_evaluated_key else None
+                )
+
                 if last_evaluated_key:
                     last_company_id = last_evaluated_key["company_id"]
                 else:

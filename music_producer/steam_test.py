@@ -2,7 +2,7 @@ import requests
 import time
 
 
-def download_first_15_seconds(song_url, output_path, estimated_bitrate_kbps=128):
+def download_first_20_seconds(song_url, output_path, estimated_bitrate_kbps=128):
     start_time = time.time()
     try:
         # Starte den Stream-Download
@@ -44,6 +44,6 @@ def download_first_15_seconds(song_url, output_path, estimated_bitrate_kbps=128)
 
 
 # Beispielaufruf
-song_url = "https://cdn1.suno.ai/339d315c-899b-40bf-a190-cfed8845f167.mp3"
-output_path = "first_15_seconds_audio.mp3"
-download_first_15_seconds(song_url, output_path, estimated_bitrate_kbps=192)
+song_url = "https://cdn1.suno.ai/e5ee7a58-fc15-47d4-aa7c-dcd0a2e6cc52.mp3"
+output_path = "first_20_seconds_audio.mp3"
+download_first_20_seconds(song_url, output_path, estimated_bitrate_kbps=192)

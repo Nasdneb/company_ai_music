@@ -45,14 +45,22 @@ def check_franchises(items):
     return good_companies, companies_to_delete
 
 
-def write_to_csv(filename, items):
+def write_to_csv(filename, items, fields=[]):
+    if not fields:  # Wenn fields leer ist, benutze alle Felder aus dem ersten Item
+        fields = (
+            items[0].keys() if items else []
+        )  # Übernimm alle Keys, wenn Items vorhanden sind
+
     # Speichere die gefilterten E-Mails in 'franchises.csv'
     with open(f"{filename}.csv", mode="w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(
-            file, fieldnames=["company_title", "email", "url", "company_id"]
-        )
+        writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()  # Schreibe die Kopfzeile
-        writer.writerows(items)  # Schreibe die gefilterten E-Mails
+
+        # Schreibe nur die gewünschten oder alle Felder
+        filtered_items = [
+            {field: item.get(field, "") for field in fields} for item in items
+        ]
+        writer.writerows(filtered_items)
 
 
 def read_from_csv(filename):
@@ -442,8 +450,32 @@ def delete_duplicates(duplicates, max_workers=10):
     print(f"Fehlgeschlagene Löschvorgänge: {len(duplicates) - successful_deletions}")
 
 
+def remove_attributes():
+    attributes_to_delete = [
+        "email_round_1_sent",
+        "email_round_2_sent",
+        "song1_key",
+        "song1_url",
+        "song2_url",
+        "song2_key",
+        "song_full_url",
+    ]
+    items = db_helper.fetch_items_concurrently()
+    db_helper.clean_items_multithreaded(attributes_to_delete, items)
+    print(f"finished removing attributes {attributes_to_delete}")
+
+
 def main():
-    update_email_status()
+    ids = ["ede2daa1f2ac345435fe0f565c95af754", "sjflsdjfklds8979sdf7798sdf798ds7f"]
+    result = db_helper.get_items_by_company_ids(ids)
+    write_to_csv("custom_items", result)
+    """
+    items = db_helper.fetch_items_concurrently()
+    write_to_csv("db_all_21_10_24", items)
+    first_50k_items = items[:50000]
+    fields = ["company_title", "industry", "company_id"]
+    write_to_csv("db_first_50", first_50k_items, fields)
+    """
 
 
 if __name__ == "__main__":
