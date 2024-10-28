@@ -32,7 +32,7 @@ table_name = "company_info"
 progress_file = "songs_progress.json"
 num_workers = 10
 debug_mode = True
-seq = False
+seq = True
 # Semaphore, das maximal 3 gleichzeitige Anfragen zulässt
 semaphore = threading.Semaphore(3)
 
@@ -146,15 +146,43 @@ def get_song_url_with_retry_piapi(task_id, max_attempts=8):
     while attempt < max_attempts:
         song_infos = get_song_info_piapi(task_id)
 
-        clips = list(song_infos["data"]["output"]["clips"].items())
+        # Überprüfe, ob "clips" vorhanden ist
+        clips = song_infos["data"]["output"].get("clips", {})
 
-        # Den ersten Clip über den Index extrahieren
-        first_clip = clips[0]
-        clip_id, clip_data = first_clip
-        audio_url = clip_data["audio_url"]
+        if clips:
+            # Den ersten Clip über den Index extrahieren
+            first_clip = list(clips.values())[
+                0
+            ]  # Nimm das erste Element aus der Clips-Liste
+            audio_url = first_clip.get("audio_url")
 
-        if audio_url:
-            return audio_url
+            if audio_url:
+                return audio_url
+
+        # Warte 3 sekunden
+        logging.info(
+            f"<get_audio_url> Versuch {attempt + 1} fehlgeschlagen, warte 3 Sekunden..."
+        )
+        time.sleep(3)
+
+        attempt += 1
+
+    return None
+
+
+def get_songtext_with_retry_piapi(task_id, max_attempts=8):
+    attempt = 0
+    songtext = None
+    song_title = None
+
+    while attempt < max_attempts:
+        song_infos = get_song_info_piapi(task_id)
+
+        songtext = song_infos["data"]["output"]["text"]
+        song_title = song_infos["data"]["output"]["title"]
+
+        if songtext and song_title:
+            return songtext, song_title
 
         # Warte 3 sekunden
         logging.info(
@@ -255,14 +283,33 @@ def generate_and_store_music(entry):
         # Worker-ID für den Dateinamen generieren
         worker_id = threading.current_thread().name
 
-        prompt = f"Firmenmusik für {entry["company_title"]} aus Branche {entry["industry"]} auf deutsch. Charts, Pop-Rock, Eingängig, Optimistisch"
+        style = "Charts, Pop-Rock, Eingängig, Optimistisch"
+        negative_style = "hard rock, metal"
+        prompt = f"""
+        Firmenmusik für {entry["company_title"]} 
+        aus Branche {entry["industry"]}
+        auf deutsch.
+        Firmenname am Ende des 1. Vers nennen. 
+        Stil ist {style}
+        """
+        # Songtext generieren
+        songtext_task_id = generate_songtext_piapi(prompt)
+        if songtext_task_id:
+            logging.info("waiting 5 seconds for lyrics...")
+            time.sleep(5)
+            songtext, song_title = get_songtext_with_retry_piapi(songtext_task_id)
+
+        if not songtext and song_title:
+            logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
+            return
+
         # Musikproduktion über Suno API
-        task_id = generate_music_piapi(prompt)
+        task_id = generate_music_piapi(songtext, song_title, style, negative_style)
 
         if task_id:
             # 30 sekunden auf streaming bereitschaft warten
-            logging.info("waiting 30 seconds...")
-            time.sleep(30)
+            logging.info("waiting 25 seconds for song generation...")
+            time.sleep(25)
             excerpt_url = None
             song_ids = get_song_ids_with_retry_piapi(task_id)
             if not song_ids:
@@ -418,16 +465,18 @@ def generate_music_topmedia(prompt):
         return []
 
 
-def generate_music_piapi(prompt):
+def generate_music_piapi(songtext, title, style, negative_style):
     start_time = time.time()
     endpoint = "https://api.piapi.ai/api/v1/task"
     headers = {"X-API-KEY": piapi_key}
     data = {
         "model": "suno",
-        "task_type": "generate_music",
+        "task_type": "generate_music_custom",
         "input": {
-            "gpt_description_prompt": prompt,
-            "make_instrumental": False,
+            "prompt": songtext,
+            "title": title,
+            "tags": style,
+            "negative_tags": negative_style,
             "model_version": "chirp-v3-5",
         },
         "config": {
@@ -441,6 +490,33 @@ def generate_music_piapi(prompt):
         response_data = response.json()
 
         # Task ID extrahieren
+        return response_data["data"]["task_id"]
+    except Exception as e:
+        logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
+        return []
+
+
+def generate_songtext_piapi(prompt):
+    start_time = time.time()
+    endpoint = "https://api.piapi.ai/api/v1/task"
+    headers = {"X-API-KEY": piapi_key}
+    data = {
+        "model": "suno",
+        "task_type": "generate_lyrics",
+        "input": {
+            "prompt": prompt,
+            "model_version": "chirp-v3-5",
+        },
+        "config": {
+            "service_mode": "public",
+            "webhook_config": {"endpoint": "", "secret": ""},
+        },
+    }
+
+    try:
+        response = requests.post(endpoint, headers=headers, json=data)
+        response_data = response.json()
+
         return response_data["data"]["task_id"]
     except Exception as e:
         logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
