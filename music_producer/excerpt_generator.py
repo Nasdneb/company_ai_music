@@ -32,4 +32,5 @@ def create_snippet_with_fade_out(
     return output_path
 
 
-create_snippet_with_fade_out("Ein Lied für BenTech.mp3")
+if __name__ == "__main__":
+    create_snippet_with_fade_out("Ambar Hamburg.mp3")
