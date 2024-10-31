@@ -8,6 +8,7 @@ api_secret = "REMOVED_MAILJET_API_SECRET"
 
 
 beatwizard_id = "ede2daa1f2ac345435fe0f565c95af754"
+ben_id = "Jflsdlfjsd89u98sdfdsf980334lkjljf34j"
 
 dynamodb = boto3.resource("dynamodb", region_name="eu-north-1")
 mailjet = Client(auth=(api_key, api_secret), version="v3.1")
@@ -41,7 +42,6 @@ def send_offer_email(to_email, variables):
                 "To": [{"Email": to_email}],
                 "TemplateID": 6380932,
                 "TemplateLanguage": True,
-                "Subject": "Wir haben Musik für Sie gemacht!",
                 "Variables": variables,
             }
         ]
@@ -51,7 +51,7 @@ def send_offer_email(to_email, variables):
 
 
 # Beispielaufruf
-company_id = "ede2daa1sdfsdf383887f565c95af754"
+company_id = beatwizard_id
 email, variables = get_variables_from_dynamodb(company_id)
 print(f"variables: {variables}")
 print(f"email: {email}")
