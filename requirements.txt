@@ -148,7 +148,7 @@ trio==0.26.2
 trio-websocket==0.11.1
 typing_extensions==4.12.2
 Unidecode==1.3.8
-urllib3==2.2.2
+urllib3
 verify-email==2.4.3
 wcwidth==0.2.13
 webdriver-manager==4.0.2
