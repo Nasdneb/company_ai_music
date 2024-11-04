@@ -3,9 +3,10 @@ import vertexai
 from vertexai.generative_models import GenerativeModel, SafetySetting
 import os
 
-os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = (
-    "/Users/alexej/credentials/google_vertex.json"
+os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = os.path.expanduser(
+    "~/credentials/google_vertex.json"
 )
+
 
 # Vertex AI einmalig initialisieren
 vertexai.init(project="resounding-key-440715-b6", location="europe-southwest1")
