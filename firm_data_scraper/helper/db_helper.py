@@ -194,25 +194,39 @@ def fetch_segment(segment, total_segments):
 def fetch_items_concurrently(total_segments=TOTAL_SEGMENTS, limit=None):
     """
     Führt parallelisierte Scans durch und sammelt die Ergebnisse aus allen Segmenten,
-    bis das angegebene Limit erreicht ist.
+    bis das angegebene Limit erreicht ist, wobei die Reihenfolge der Items beibehalten wird.
     """
     items = []
+    segment_results = [None] * total_segments  # Ergebnisse nach Segment speichern
+
     with concurrent.futures.ThreadPoolExecutor(max_workers=total_segments) as executor:
         # Starte parallele Scans für jedes Segment
         future_to_segment = {
             executor.submit(fetch_segment, segment, total_segments): segment
             for segment in range(total_segments)
         }
-        # Sammle die Ergebnisse, bis das Limit erreicht ist
+
+        # Fortschrittsanzeige
         with tqdm(total=limit if limit else 160779, desc="Hole items...") as pbar:
             for future in concurrent.futures.as_completed(future_to_segment):
+                segment = future_to_segment[
+                    future
+                ]  # Zu welchem Segment gehört das Future
                 result = future.result()
-                items_to_add = result[: max(0, limit - len(items))] if limit else result
-                items.extend(items_to_add)
-                pbar.update(len(items_to_add))
+                segment_results[segment] = (
+                    result  # Ergebnis im entsprechenden Segment speichern
+                )
+                pbar.update(len(result))
 
-                # Stoppen, wenn das Limit erreicht wurde
+                # Gesamte Items zusammenfassen und kürzen, falls Limit erreicht wurde
+                items = [
+                    item
+                    for segment_items in segment_results
+                    if segment_items
+                    for item in segment_items
+                ]
                 if limit and len(items) >= limit:
+                    items = items[:limit]
                     break
 
     return items[:limit] if limit else items
