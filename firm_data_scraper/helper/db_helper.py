@@ -164,12 +164,14 @@ def fetch_segment(segment, total_segments):
         "#company_id": "company_id",
         "#company_title": "company_title",
         "#industry": "industry",
+        "#url": "url",
+        "#company_description": "company_description",
     }
 
     response = table.scan(
         Segment=segment,
         TotalSegments=total_segments,
-        ProjectionExpression="#company_id, #company_title, #industry",  # Platzhalter für reservierte Namen
+        ProjectionExpression="#company_id, #company_title, #industry, #url, #company_description",  # Platzhalter für reservierte Namen
         ExpressionAttributeNames=expression_attribute_names,  # Zuordnung der Platzhalter
     )
 
@@ -180,7 +182,7 @@ def fetch_segment(segment, total_segments):
                 Segment=segment,
                 TotalSegments=total_segments,
                 ExclusiveStartKey=response["LastEvaluatedKey"],
-                ProjectionExpression="#company_id, #company_title, #industry",
+                ProjectionExpression="#company_id, #company_title, #industry, #url, #company_description",
                 ExpressionAttributeNames=expression_attribute_names,  # Zuordnung der Platzhalter
             )
         else:
@@ -189,9 +191,10 @@ def fetch_segment(segment, total_segments):
     return items
 
 
-def fetch_items_concurrently(total_segments=TOTAL_SEGMENTS):
+def fetch_items_concurrently(total_segments=TOTAL_SEGMENTS, limit=None):
     """
-    Führt parallelisierte Scans durch und sammelt die Ergebnisse aus allen Segmenten.
+    Führt parallelisierte Scans durch und sammelt die Ergebnisse aus allen Segmenten,
+    bis das angegebene Limit erreicht ist.
     """
     items = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=total_segments) as executor:
@@ -200,9 +203,16 @@ def fetch_items_concurrently(total_segments=TOTAL_SEGMENTS):
             executor.submit(fetch_segment, segment, total_segments): segment
             for segment in range(total_segments)
         }
-        # Sammle die Ergebnisse, sobald sie fertig sind
-        with tqdm(total=160779, desc="Hole items...") as pbar:
+        # Sammle die Ergebnisse, bis das Limit erreicht ist
+        with tqdm(total=limit if limit else 160779, desc="Hole items...") as pbar:
             for future in concurrent.futures.as_completed(future_to_segment):
-                items.extend(future.result())
-                pbar.update(len(future.result()))
-    return items
+                result = future.result()
+                items_to_add = result[: max(0, limit - len(items))] if limit else result
+                items.extend(items_to_add)
+                pbar.update(len(items_to_add))
+
+                # Stoppen, wenn das Limit erreicht wurde
+                if limit and len(items) >= limit:
+                    break
+
+    return items[:limit] if limit else items
