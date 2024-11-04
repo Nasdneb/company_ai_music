@@ -282,5 +282,4 @@ def main():
 
 # Beispiel der Nutzung
 if __name__ == "__main__":
-    # sequential_processing_test()
     sequential_processing_test()
