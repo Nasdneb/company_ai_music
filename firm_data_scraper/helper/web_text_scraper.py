@@ -278,4 +278,4 @@ def main():
 
 # Beispiel der Nutzung
 if __name__ == "__main__":
-    sequential_processing_test()
+    extract_text_from_website("http://www.grote-elektro.de")
