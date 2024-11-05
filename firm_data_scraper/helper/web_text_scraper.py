@@ -11,11 +11,46 @@ import logging
 from requests_html import HTMLSession
 import gc
 from tqdm import tqdm
+import threading
 
 # Logging configuration
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
+
+# HTTP headers
+headers = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36",
+    "Accept": "text/html",
+    "Accept-Language": "de-DE,de;q=0.9",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+    "Referer": "https://www.google.de",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+}
+
+
+# Selenium Chrome options
+# chrome_options = Options()
+# chrome_options.add_argument("--headless")
+# chrome_options.add_argument("--no-sandbox")
+# chrome_options.add_argument("--disable-dev-shm-usage")
+# chrome_options.add_argument("--disable-gpu")  # Reduces GPU usage in headless mode
+# chrome_options.add_argument(
+#     "--disable-extensions"
+# )  # Disables unnecessary browser extensions
+# chrome_options.add_argument("--disable-infobars")  # Removes infobars from the UI
+# chrome_options.add_argument(
+#     "--disable-blink-features=AutomationControlled"
+# )  # Helps avoid detection as automation
+# chrome_options.add_argument("--remote-debugging-port=9222")  # Enables remote debugging
+# chrome_options.add_argument(f"user-agent={headers['User-Agent']}")
+# chrome_options.add_argument(
+#     "--window-size=1920x1080"
+# )  # Ensures consistent viewport size
+# chrome_options.add_argument("--disable-features=OptimizationHints")
 
 # List of known social media domains
 SOCIAL_MEDIA_DOMAINS = [
@@ -31,22 +66,24 @@ SOCIAL_MEDIA_DOMAINS = [
     "plus.google.com",
 ]
 
-# HTTP headers
-headers = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36",
-    "Accept": "text/html",
-    "Accept-Language": "de-DE,de;q=0.9",
-    "Accept-Encoding": "gzip, deflate, br",
-    "Connection": "keep-alive",
-    "Upgrade-Insecure-Requests": "1",
-    "Referer": "https://www.google.de",
-    "Cache-Control": "no-cache",
-    "Pragma": "no-cache",
-}
 
-# Rate Limiter for multiprocessing
-rate_limiter = multiprocessing.Semaphore(200)  # 200 requests per minute
+# Anzahl maximal erlaubter gleichzeitiger Anfragen pro Minute
+MAX_REQUESTS_PER_MINUTE = 200
+rate_limiter = threading.Semaphore(MAX_REQUESTS_PER_MINUTE)
 
+
+def reset_rate_limiter():
+    """Setzt den Rate-Limiter jede Minute zurück."""
+    while True:
+        time.sleep(60)  # Warte eine Minute
+        # Setze die Anzahl der verfügbaren Semaphore auf MAX_REQUESTS_PER_MINUTE zurück
+        rate_limiter._value = MAX_REQUESTS_PER_MINUTE
+        logging.info("Rate limiter reset.")
+
+
+# Starte den Thread, um den Rate-Limiter jede Minute zurückzusetzen
+reset_thread = threading.Thread(target=reset_rate_limiter, daemon=True)
+reset_thread.start()
 # Initialize DynamoDB
 dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table("company_info")
@@ -58,15 +95,23 @@ def normalize_url(url):
 
 
 def request_html_response(url):
-    with HTMLSession() as session:
-        response = session.get(url, headers=headers, timeout=10)
-        response.html.render(timeout=10)
-        return response
+    """Fetches the page HTML using requests with a 5-second timeout."""
+    try:
+        response = requests.get(url, headers=headers, timeout=5)
+        response.raise_for_status()  # Prüft auf HTTP-Fehler
+        page_source = response.text
+        final_url = response.url  # Die endgültige URL nach Weiterleitungen
+    except requests.exceptions.RequestException as e:
+        # Nur eine einfache Fehlermeldung ohne Stacktrace loggen
+        logging.error(f"Error fetching URL {url}: {e}", exc_info=False)
+        page_source = None
+        final_url = None
+    return page_source, final_url
 
 
 def fetch_page_text(url):
     try:
-        response = requests.get(url, headers=headers, timeout=10)
+        response = requests.get(url, headers=headers, timeout=5)
         response.raise_for_status()
         soup = BeautifulSoup(response.text, "html.parser")
         for script in soup(["script", "style"]):
@@ -86,9 +131,11 @@ def fetch_page_text(url):
 
 def fetch_page_and_links(url):
     try:
-        response = request_html_response(url)
-        final_url = response.url
-        soup = BeautifulSoup(response.html.html, "html.parser")
+        page_source, final_url = request_html_response(url)
+        if page_source is None:
+            return None, []
+
+        soup = BeautifulSoup(page_source, "html.parser")
         internal_links = get_internal_links(soup, final_url)
         return final_url, internal_links
     except Exception as e:
@@ -121,6 +168,7 @@ def get_internal_links(soup, base_url):
 def extract_text_from_website(main_url):
     texts = []
     base_url, internal_links = fetch_page_and_links(main_url)
+    logging.info(f"Fetched {len(internal_links)} internal links")
     if base_url is None:
         logging.warning(f"Error accessing main URL {main_url}.")
         return ""
@@ -164,6 +212,10 @@ def is_social_media_url(url):
 
 
 def process_item(item):
+    """Verarbeitet ein einzelnes Item und generiert eine Beschreibung."""
+    # Startzeit erfassen
+    start_time = time.time()
+
     if item.get("company_description"):
         logging.info("Already has description. Skipping.")
         return
@@ -172,27 +224,35 @@ def process_item(item):
     if not url or is_social_media_url(url):
         return
 
-    rate_limiter.acquire()
-    description = generate_music_description_from_url(
-        url, item.get("company_title"), item.get("industry")
-    )
-    if description:
-        logging.info(f"Description for URL {url}: {description[:100]}")
-    table.update_item(
-        Key={"company_id": item["company_id"]},
-        UpdateExpression="SET company_description = :desc",
-        ExpressionAttributeValues={":desc": description},
-    )
-    rate_limiter.release()
+    # Rate-Limiter: Warte, bis eine Anfrage freigegeben wird
+    with rate_limiter:
+        description = generate_music_description_from_url(
+            url, item.get("company_title"), item.get("industry")
+        )
+        if description:
+            logging.info(f"Description for URL {url}: {description[:100]}")
+        table.update_item(
+            Key={"company_id": item["company_id"]},
+            UpdateExpression="SET company_description = :desc",
+            ExpressionAttributeValues={":desc": description},
+        )
+
+    # Endzeit erfassen und die Dauer berechnen
+    end_time = time.time()
+    duration = end_time - start_time
+    logging.info(f"Time taken to process item with URL {url}: {duration:.2f} seconds")
+
     return description
 
 
 def main():
+    # Fetch items from DynamoDB (Mocking this with db_helper function)
     items = db_helper.fetch_items_concurrently(limit=80000)
     total_items = len(items)
     print(f"Fetched {total_items} items from DynamoDB.")
 
-    with concurrent.futures.ProcessPoolExecutor(max_workers=15) as executor:
+    # Verwende ThreadPoolExecutor anstelle von ProcessPoolExecutor
+    with concurrent.futures.ThreadPoolExecutor(max_workers=15) as executor:
         with tqdm(total=total_items, desc="Processing Items", unit="item") as pbar:
             futures = {executor.submit(process_item, item): item for item in items}
 

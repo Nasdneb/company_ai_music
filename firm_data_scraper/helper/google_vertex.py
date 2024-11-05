@@ -1,14 +1,31 @@
 import vertexai
 from vertexai.generative_models import GenerativeModel, SafetySetting
 import os
+import random
 
 os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = os.path.expanduser(
     "~/credentials/google_vertex.json"
 )
 
+# Definierte Regionen in Europa für Vertex AI
+REGIONS = [
+    "europe-central2",  # Warschau
+    "europe-north1",  # Finnland
+    "europe-southwest1",  # Madrid
+    "europe-west1",  # Belgien
+    "europe-west2",  # London
+    "europe-west3",  # Frankfurt
+    "europe-west4",  # Niederlande
+    "europe-west6",  # Niederlande
+    "europe-west8",  # Niederlande
+    "europe-west9",  # Niederlande
+]
 
-# Vertex AI einmalig initialisieren
-vertexai.init(project="resounding-key-440715-b6", location="europe-southwest1")
+
+def init_vertex_ai_for_region(region):
+    """Initialisiert Vertex AI für eine bestimmte Region."""
+    vertexai.init(project="resounding-key-440715-b6", location=region)
+
 
 # System-Prompt definieren
 system_prompt = """Du erhältst von mir Firmeninfos und generierst daraus einen Text nach folgendem Muster:
@@ -56,6 +73,9 @@ safety_settings = [
 
 # Zusammenfassungsfunktion
 def generate_summary(text, company_title, company_industry):
+    region = random.choice(REGIONS)
+    init_vertex_ai_for_region(region)
+
     # Modell mit dem System-Prompt laden
     formated_prompt = system_prompt.format(
         company_title=company_title,
