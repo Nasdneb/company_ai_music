@@ -192,7 +192,7 @@ def main():
     total_items = len(items)
     print(f"Fetched {total_items} items from DynamoDB.")
 
-    with concurrent.futures.ProcessPoolExecutor(max_workers=2) as executor:
+    with concurrent.futures.ProcessPoolExecutor(max_workers=15) as executor:
         with tqdm(total=total_items, desc="Processing Items", unit="item") as pbar:
             futures = {executor.submit(process_item, item): item for item in items}
 
