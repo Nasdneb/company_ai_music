@@ -13,6 +13,44 @@ import gc
 from tqdm import tqdm
 import threading
 
+
+class TokenBucketRateLimiter:
+    def __init__(self, max_calls_per_interval, interval):
+        self.max_calls = max_calls_per_interval
+        self.interval = interval
+        self.tokens = max_calls_per_interval
+        self.lock = threading.Lock()
+        self.last_refill = time.time()
+        self.refill_thread = threading.Thread(target=self.refill_tokens)
+        self.refill_thread.daemon = True
+        self.refill_thread.start()
+
+    def refill_tokens(self):
+        while True:
+            time.sleep(self.interval)
+            with self.lock:
+                self.tokens = self.max_calls
+                self.last_refill = time.time()
+
+    def acquire(self):
+        while True:
+            with self.lock:
+                if self.tokens > 0:
+                    self.tokens -= 1
+                    logging.debug(f"Token acquired. Tokens left: {self.tokens}")
+                    return
+                else:
+                    logging.info("No tokens available. Waiting...")
+            time.sleep(0.01)
+
+
+# Set your desired rate limit for Google Vertex AI calls
+MAX_VERTEX_CALLS_PER_MINUTE = 200
+vertex_ai_rate_limiter = TokenBucketRateLimiter(
+    max_calls_per_interval=MAX_VERTEX_CALLS_PER_MINUTE,
+    interval=60.0,  # Refill every 60 seconds
+)
+
 # Logging configuration
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
@@ -186,6 +224,7 @@ def generate_music_description_from_url(url, company_title, company_industry):
     company_info = extract_text_from_website(url)
     if not company_info:
         return ""
+    vertex_ai_rate_limiter.acquire()
     return google_vertex.generate_summary(company_info, company_title, company_industry)
 
 
