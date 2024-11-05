@@ -6,33 +6,6 @@ import threading
 import time
 import logging
 
-# Set your desired rate limit for Google Vertex AI calls
-MAX_VERTEX_CALLS_PER_MINUTE = 200
-
-
-def rate_limited(max_calls_per_minute):
-    interval = 60.0 / max_calls_per_minute
-    lock = threading.Lock()
-    last_time_called = [0.0]
-
-    def decorator(func):
-        def wrapper(*args, **kwargs):
-            with lock:
-                elapsed = time.time() - last_time_called[0]
-                wait_time = interval - elapsed
-                if wait_time > 0:
-                    logging.debug(
-                        f"Rate limiter active. Sleeping for {wait_time:.2f} seconds."
-                    )
-                    time.sleep(wait_time)
-                last_time_called[0] = time.time()
-            return func(*args, **kwargs)
-
-        return wrapper
-
-    return decorator
-
-
 os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = os.path.expanduser(
     "~/credentials/google_vertex.json"
 )
@@ -102,8 +75,6 @@ safety_settings = [
 
 
 # Zusammenfassungsfunktion
-# Apply the rate_limited decorator to the generate_summary function
-@rate_limited(MAX_VERTEX_CALLS_PER_MINUTE)
 def generate_summary(text, company_title, company_industry):
     region = random.choice(REGIONS)
     init_vertex_ai_for_region(region)
