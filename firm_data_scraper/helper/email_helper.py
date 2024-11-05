@@ -1,12 +1,10 @@
 import re
 import boto3
 from boto3.dynamodb.conditions import Attr
-import csv
 import codecs
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor
 from tqdm import tqdm
 from email_validator import validate_email, EmailNotValidError
-from pyisemail import is_email
 from enum import Enum
 import requests
 

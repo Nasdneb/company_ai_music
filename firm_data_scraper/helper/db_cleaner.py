@@ -1,5 +1,5 @@
 from . import email_helper, scraper_helper, db_helper
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor
 import concurrent.futures
 import csv
 from tqdm import tqdm

@@ -1,7 +1,6 @@
 import time
 import logging
 import os
-import re
 import requests
 import boto3
 from boto3.dynamodb.conditions import Key
@@ -12,13 +11,11 @@ import configparser
 from bs4 import BeautifulSoup
 from multiprocessing import Pool, cpu_count, Lock
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from .helper import email_helper, scraper_helper
+from .helper import scraper_helper
 from .models.customer_info import CustomerInfo
 import unicodedata
 import time
 import random
-import signal
-import sys
 from fake_useragent import UserAgent
 
 

@@ -7,7 +7,6 @@ import os
 import configparser
 import logging
 
-import codecs
 
 
 config_path = os.path.join("firm_data_scraper", "oertliche_config.ini")

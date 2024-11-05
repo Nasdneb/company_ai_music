@@ -1,4 +1,3 @@
-import base64
 import vertexai
 from vertexai.generative_models import GenerativeModel, SafetySetting
 import os

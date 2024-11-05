@@ -1,5 +1,4 @@
 import email_helper
-from email_validator import validate_email, EmailNotValidError
 
 emails = [
     "info@das-haarfrei-institut.comwww.das-haarfrei-institut.com",
