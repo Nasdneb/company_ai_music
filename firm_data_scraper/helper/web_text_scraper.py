@@ -12,6 +12,38 @@ from requests_html import HTMLSession
 import gc
 from tqdm import tqdm
 import threading
+from functools import wraps
+
+
+def start_token_refill(semaphore, max_calls_per_minute):
+    """Füllt kontinuierlich die Semaphore auf, um die Rate zu limitieren."""
+    refill_interval = 60 / max_calls_per_minute  # Refill alle 0,3 Sekunden für 200 RPM
+    current_tokens = max_calls_per_minute  # Tracke die aktuelle Anzahl der Tokens
+
+    while True:
+        time.sleep(refill_interval)
+
+        # Versuche, ein Token hinzuzufügen, nur wenn das Limit nicht erreicht ist
+        if current_tokens < max_calls_per_minute:
+            semaphore.release()  # Füge ein Token hinzu
+            current_tokens += 1
+            logging.info("Token refilled.")
+
+
+def rate_limited(semaphore):
+    """Ein Decorator, der die Semaphore nutzt, um die Rate zu limitieren."""
+
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            while not semaphore.acquire(timeout=0.1):  # Warte auf ein verfügbares Token
+                logging.info("Waiting for token...")
+            return func(*args, **kwargs)
+
+        return wrapper
+
+    return decorator
+
 
 # Logging configuration
 logging.basicConfig(
@@ -189,6 +221,11 @@ def generate_music_description_from_url(url, company_title, company_industry):
     return google_vertex.generate_summary(company_info, company_title, company_industry)
 
 
+@rate_limited
+def call_google_api(company_info, company_title, company_industry):
+    return google_vertex.generate_summary(company_info, company_title, company_industry)
+
+
 def is_social_media_url(url):
     return any(domain in url for domain in SOCIAL_MEDIA_DOMAINS)
 
@@ -223,12 +260,24 @@ def process_item(item):
 
 
 def main():
+    # Initialisiere den Manager und die Semaphore im Hauptprozess
+    manager = multiprocessing.Manager()
+    semaphore = manager.Semaphore(200)  # Startet mit 0 Tokens
+
+    # Starte den Token-Refill-Prozess nur einmal im Hauptprozess
+    max_calls_per_minute = 200
+    refill_process = multiprocessing.Process(
+        target=start_token_refill, args=(semaphore, max_calls_per_minute)
+    )
+    refill_process.daemon = True
+    refill_process.start()
+
     # Fetch items from DynamoDB (Mocking this with db_helper function)
     items = db_helper.fetch_items_concurrently(limit=80000)
     total_items = len(items)
     print(f"Fetched {total_items} items from DynamoDB.")
 
-    with concurrent.futures.ProcessPoolExecutor(max_workers=20) as executor:
+    with concurrent.futures.ProcessPoolExecutor(max_workers=5) as executor:
         with tqdm(total=total_items, desc="Processing Items", unit="item") as pbar:
             futures = {executor.submit(process_item, item): item for item in items}
 
