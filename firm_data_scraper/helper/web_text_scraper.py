@@ -2,7 +2,6 @@ import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
 from firm_data_scraper.helper import google_vertex, db_helper
-import os
 import time
 import boto3
 import concurrent.futures

@@ -2,12 +2,9 @@ import boto3
 import requests
 import json
 import os
-import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
-from . import excerpt_generator
 from urllib.parse import quote
-from random import randint
 import time
 import uuid
 import logging

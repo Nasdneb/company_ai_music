@@ -7,7 +7,6 @@ import random
 import requests
 from urllib.parse import urlparse
 from playwright.sync_api import sync_playwright
-from extension import proxies
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 import boto3
