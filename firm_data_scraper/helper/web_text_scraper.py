@@ -66,24 +66,6 @@ SOCIAL_MEDIA_DOMAINS = [
     "plus.google.com",
 ]
 
-
-# Anzahl maximal erlaubter gleichzeitiger Anfragen pro Minute
-MAX_REQUESTS_PER_MINUTE = 200
-rate_limiter = threading.Semaphore(MAX_REQUESTS_PER_MINUTE)
-
-
-def reset_rate_limiter():
-    """Setzt den Rate-Limiter jede Minute zurück."""
-    while True:
-        time.sleep(60)  # Warte eine Minute
-        # Setze die Anzahl der verfügbaren Semaphore auf MAX_REQUESTS_PER_MINUTE zurück
-        rate_limiter._value = MAX_REQUESTS_PER_MINUTE
-        logging.info("Rate limiter reset.")
-
-
-# Starte den Thread, um den Rate-Limiter jede Minute zurückzusetzen
-reset_thread = threading.Thread(target=reset_rate_limiter, daemon=True)
-reset_thread.start()
 # Initialize DynamoDB
 dynamodb = boto3.resource("dynamodb")
 table = dynamodb.Table("company_info")
@@ -212,8 +194,6 @@ def is_social_media_url(url):
 
 
 def process_item(item):
-    """Verarbeitet ein einzelnes Item und generiert eine Beschreibung."""
-    # Startzeit erfassen
     start_time = time.time()
 
     if item.get("company_description"):
@@ -224,20 +204,17 @@ def process_item(item):
     if not url or is_social_media_url(url):
         return
 
-    # Rate-Limiter: Warte, bis eine Anfrage freigegeben wird
-    with rate_limiter:
-        description = generate_music_description_from_url(
-            url, item.get("company_title"), item.get("industry")
-        )
-        if description:
-            logging.info(f"Description for URL {url}: {description[:100]}")
+    description = generate_music_description_from_url(
+        url, item.get("company_title"), item.get("industry")
+    )
+    if description:
+        logging.info(f"Description for URL {url}: {description[:100]}")
         table.update_item(
             Key={"company_id": item["company_id"]},
             UpdateExpression="SET company_description = :desc",
             ExpressionAttributeValues={":desc": description},
         )
 
-    # Endzeit erfassen und die Dauer berechnen
     end_time = time.time()
     duration = end_time - start_time
     logging.info(f"Time taken to process item with URL {url}: {duration:.2f} seconds")
@@ -252,7 +229,7 @@ def main():
     print(f"Fetched {total_items} items from DynamoDB.")
 
     # Verwende ThreadPoolExecutor anstelle von ProcessPoolExecutor
-    with concurrent.futures.ThreadPoolExecutor(max_workers=30) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=20) as executor:
         with tqdm(total=total_items, desc="Processing Items", unit="item") as pbar:
             futures = {executor.submit(process_item, item): item for item in items}
 
