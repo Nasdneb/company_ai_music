@@ -252,7 +252,7 @@ def main():
     print(f"Fetched {total_items} items from DynamoDB.")
 
     # Verwende ThreadPoolExecutor anstelle von ProcessPoolExecutor
-    with concurrent.futures.ThreadPoolExecutor(max_workers=15) as executor:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=30) as executor:
         with tqdm(total=total_items, desc="Processing Items", unit="item") as pbar:
             futures = {executor.submit(process_item, item): item for item in items}
 
