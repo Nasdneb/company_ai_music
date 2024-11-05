@@ -341,7 +341,7 @@ def main():
     # Fortschrittsanzeige mit tqdm
     with tqdm(total=total_items, desc="Processing Items", unit="item") as pbar:
         # Verarbeitung in parallelen Workern
-        with concurrent.futures.ThreadPoolExecutor(max_workers=17) as executor:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=15) as executor:
             # Die Funktion process_item wird für jedes Item aufgerufen
             futures = {executor.submit(process_item, item): item for item in items}
 
@@ -358,5 +358,5 @@ def main():
 
 # Beispiel der Nutzung
 if __name__ == "__main__":
-    sequential_processing_test()
+    main()
     # extract_text_from_website("https://iq-elektro-neuberger.de")
