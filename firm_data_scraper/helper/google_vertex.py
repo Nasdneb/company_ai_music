@@ -19,7 +19,13 @@ Die Beschreibung sollte enthalten:
 - Tradition der Firma
 - Slogans oder Mottos (falls vorhanden)
 
-Die Länge soll zwischen 1500 und 2000 Zeichen betragen."""
+Die Länge soll zwischen 1500 und 2000 Zeichen betragen.
+
+-> Wenn du keine relevante Zusammenfassung für die Songerstellung anfertigen kannst, antworte: <n/a>
+
+-> Falls die Beschreibung nicht zu der Firma "{company_title}" aus der Branche "{company_industry}" passt, antworte ebenfalls: <n/a>
+
+"""
 
 # Sicherheits- und Generierungsparameter einmal definieren
 generation_config = {
@@ -49,20 +55,27 @@ safety_settings = [
 
 
 # Zusammenfassungsfunktion
-def generate_summary(text):
+def generate_summary(text, company_title, company_industry):
     # Modell mit dem System-Prompt laden
-    model = GenerativeModel("gemini-1.5-flash-002", system_instruction=[system_prompt])
+    formated_prompt = system_prompt.format(
+        company_title=company_title,
+        company_industry=company_industry,
+    )
+    model = GenerativeModel(
+        "gemini-1.5-flash-002",
+        system_instruction=[formated_prompt],
+    )
 
     # Generiere die Antwort auf der Grundlage des Textes
-    responses = model.generate_content(
+    response = model.generate_content(
         [text],
         generation_config=generation_config,
         safety_settings=safety_settings,
-        stream=True,
+        stream=False,
     )
 
     # Ausgabe der generierten Antwort
-    summary = ""
-    for response in responses:
-        summary += response.text
+    summary = (
+        response.text
+    )  # Da `response` kein iterable ist, greifen wir direkt auf `.text` zu
     return summary

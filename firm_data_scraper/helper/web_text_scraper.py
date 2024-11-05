@@ -1,6 +1,7 @@
-import requests
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin, urlparse
+
+import requests
 from firm_data_scraper.helper import google_vertex, db_helper
 import time
 import boto3
@@ -9,13 +10,43 @@ from threading import Semaphore
 from tqdm import tqdm
 import threading
 import re
-
+from requests_html import HTMLSession
+import gc
 import logging
 
 # Logging konfigurieren
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s"
 )
+
+# Liste bekannter Social-Media-Domains
+SOCIAL_MEDIA_DOMAINS = [
+    "facebook.com",
+    "instagram.com",
+    "twitter.com",
+    "linkedin.com",
+    "youtube.com",
+    "pinterest.com",
+    "tiktok.com",
+    "snapchat.com",
+    "googleplus.com",
+    "plus.google.com",
+]
+
+headers = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36",
+    "Accept": "text/html",  # Nur HTML akzeptieren
+    "Accept-Language": "de-DE,de;q=0.9",
+    "Accept-Encoding": "gzip, deflate, br",
+    "Connection": "keep-alive",
+    "Upgrade-Insecure-Requests": "1",
+    "Referer": "https://www.google.de",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+}
+
+# Header für User-Agent
+user_agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36"
 
 
 class RateLimiter:
@@ -52,49 +83,69 @@ def normalize_url(url):
     return parsed_url.netloc + parsed_url.path.rstrip("/")
 
 
+def request_html_response(url):
+    with HTMLSession() as session:
+        response = session.get(url, headers=headers)
+
+        # JavaScript ausführen
+        response.html.render(timeout=15)
+
+        return response
+
+
 def fetch_page_text(url):
-    """Holt den Text von einer URL und gibt den Text und die Soup zurück."""
-    response = requests.get(url, headers=headers)
-    response.raise_for_status()
-    soup = BeautifulSoup(response.text, "html.parser")
-    page_text = soup.get_text(separator="\n").strip()  # Extrahiert den reinen Text
-    return page_text, soup
+    """Holt den Text von einer URL mit benutzerdefiniertem User-Agent und ohne Bilder."""
+    try:
+        response = requests.get(url, headers=headers, timeout=10)
+        response.raise_for_status()  # Stellt sicher, dass keine Fehler aufgetreten sind
 
+        # Verwenden Sie BeautifulSoup, um den Text zu extrahieren
+        soup = BeautifulSoup(response.text, "html.parser")
 
-headers = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/87.0.4280.88 Safari/537.36",
-    "Accept": "text/html",  # Nur HTML akzeptieren
-    "Accept-Language": "de-DE,de;q=0.9",
-    "Accept-Encoding": "gzip, deflate, br",
-    "Connection": "keep-alive",
-    "Upgrade-Insecure-Requests": "1",
-    "Referer": "https://www.google.de",
-    "Cache-Control": "no-cache",
-    "Pragma": "no-cache",
-}
+        # Entfernen Sie alle Skripte und Styles
+        for script in soup(["script", "style"]):
+            script.extract()  # Entfernt das Tag und seinen Inhalt
+
+        # Extrahieren Sie den reinen Text
+        text = soup.get_text(separator="\n")
+
+        # Bereinigen Sie überflüssige Leerzeichen und Zeilenumbrüche
+        clean_text = "\n".join(
+            line.strip() for line in text.splitlines() if line.strip()
+        )
+        # Soft Hyphens entfernen
+        clean_text = re.sub(r"\xad", "", clean_text)
+
+        # Speicherintensive Objekte löschen
+        del response, soup
+        gc.collect()  # Garbage Collector aufrufen
+
+        return clean_text
+    except requests.exceptions.RequestException as e:
+        print(f"Fehler beim Abrufen der URL {url}: {e}")
+        return None
 
 
 def fetch_page_and_links(url):
-    """Holt die endgültige URL und extrahiert bis zu 4 interne Links."""
+    """Holt die endgültige URL nach Redirects und extrahiert bis zu 4 interne Links."""
     try:
-        # Erste Anfrage, um den endgültigen Redirect zu erhalten
-        response = requests.get(url, headers=headers)
-        response.raise_for_status()
+        # Anfrage an die URL und JavaScript ausführen
+        response = request_html_response(url)
 
-        # Redirected URL als neue base_url speichern
-        base_url = response.url  # Die endgültige URL nach Redirect
-        print(f"Actual base URL after redirect: {base_url}")
+        # Endgültige URL nach allen Redirects
+        final_url = response.url
+        print(f"Actual base URL after redirect: {final_url}")
 
         # BeautifulSoup verwenden, um die Seite zu parsen
-        soup = BeautifulSoup(response.text, "html.parser")
+        soup = BeautifulSoup(response.html.html, "html.parser")
 
         # Interne Links abrufen
-        internal_links = get_internal_links(soup, base_url)
+        internal_links = get_internal_links(soup, final_url)
         return (
-            base_url,
+            final_url,
             internal_links,
         )  # Gibt die endgültige base_url und die internen Links zurück
-    except requests.RequestException as e:
+    except Exception as e:
         logging.error(f"Fehler beim Abrufen der URL {url}: {e}")
         return None, []  # None für base_url und leere Liste für internal_links
 
@@ -137,7 +188,7 @@ def extract_text_from_website(main_url):
 
     logging.info(f"extracted {len(internal_links)} internal links")
     # Text von der Hauptseite abrufen
-    landing_text, _ = fetch_page_text(base_url)
+    landing_text = fetch_page_text(base_url)
     if not landing_text:
         logging.warning(f"Kein Text von der Haupt-URL {base_url} erhalten.")
         return ""
@@ -147,12 +198,12 @@ def extract_text_from_website(main_url):
     # Bis zu 4 interne Links verarbeiten
     for url in internal_links[:4]:
         try:
-            page_text, _ = fetch_page_text(url)
+            page_text = fetch_page_text(url)
             if page_text:
                 texts.append(page_text)
             else:
                 logging.warning(f"Kein Text von URL {url} erhalten.")
-        except requests.RequestException as e:
+        except Exception as e:
             logging.error(f"Fehler beim Abrufen von {url}: {e}")
 
     # Gesamten Text der Hauptseite und Unterseiten kombinieren
@@ -173,6 +224,19 @@ def clean_text(text, max_length=20000):
         r"[^a-zA-Z0-9\s\n.,!?äöüÄÖÜß]", "", text
     )  # Entfernt unerwünschte Sonderzeichen außer ., !, ?, ä, ö, ü
     # Entfernt unerwünschte Sonderzeichen außer ., !, ?
+    text = re.sub(r"\.([a-zA-Z0-9-_]+){[^}]*}", "", text)  # CSS-Klassen
+    text = re.sub(r"\{[^}]*\}", "", text)  # Inline-Stile
+    text = re.sub(r"media\s[^{]*{[^}]*}", "", text)  # media queries
+
+    # Entferne !important und andere CSS-Angaben wie background, padding, etc.
+    text = re.sub(r"!important", "", text)
+    text = re.sub(
+        r"\b(background|padding|margin|position|font-size|color|border|width|height)[-a-z]*\s*[:\s][^;]*;",
+        "",
+        text,
+    )
+    text = re.sub(r"url\([^)]+\)", "", text)  # Entferne url(...) Muster
+    text = re.sub(r"#[0-9a-fA-F]{3,6}", "", text)  # Entferne Hex-Farbcodes
 
     # Optionale: Entfernen von überflüssigen Zeilenumbrüchen am Anfang und Ende
     text = text.strip()
@@ -185,7 +249,7 @@ def clean_text(text, max_length=20000):
 
 
 # Hauptfunktion zur Generierung der Musikbeschreibung
-def generate_music_description_from_url(url):
+def generate_music_description_from_url(url, company_title, company_industry):
     """
     Erzeugt eine Firmenmusik-Beschreibung basierend auf der Website-URL.
 
@@ -199,7 +263,16 @@ def generate_music_description_from_url(url):
     company_info = extract_text_from_website(url)
     if not company_info:
         return ""  # Wenn keine Firmeninfos gefunden wurden, direkt leerer String zurückgeben
-    return google_vertex.generate_summary(company_info)
+    return google_vertex.generate_summary(
+        company_info,
+        company_title,
+        company_industry,
+    )
+
+
+def is_social_media_url(url):
+    """Prüft, ob die URL zu einer Social-Media-Seite gehört."""
+    return any(domain in url for domain in SOCIAL_MEDIA_DOMAINS)
 
 
 # Die Funktion, die für jedes Item ausgeführt wird
@@ -211,12 +284,19 @@ def process_item(item):
     logging.info(f"Processing item with URL: {url}")
     if not url:
         return None
+    if is_social_media_url(url):
+        logging.info(f"URL is a social media page ({url}). Skipping.")
+        return
 
     # Rate-Limiter nutzen
     rate_limiter.acquire()
 
     # Unternehmensbeschreibung generieren
-    description = generate_music_description_from_url(url)
+    description = generate_music_description_from_url(
+        url,
+        item.get("company_title"),
+        item.get("industry"),
+    )
     # Logging mit einem Auszug von 100 Zeichen der Beschreibung
     if description:
         logging.info(f"Got description for URL {url}: {description[:100]}")
@@ -278,4 +358,5 @@ def main():
 
 # Beispiel der Nutzung
 if __name__ == "__main__":
-    extract_text_from_website("http://www.grote-elektro.de")
+    sequential_processing_test()
+    # extract_text_from_website("https://iq-elektro-neuberger.de")
