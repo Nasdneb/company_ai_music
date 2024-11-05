@@ -85,10 +85,10 @@ def normalize_url(url):
 
 def request_html_response(url):
     with HTMLSession() as session:
-        response = session.get(url, headers=headers)
+        response = session.get(url, headers=headers, timeout=10)
 
         # JavaScript ausführen
-        response.html.render(timeout=15)
+        response.html.render(timeout=10)
 
         return response
 
