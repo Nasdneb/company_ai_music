@@ -6,45 +6,6 @@ import random
 import threading
 import time
 import logging
-from functools import wraps
-
-
-def rate_limited(max_calls_per_minute):
-    """Ein Decorator, der einen kontinuierlichen Rate Limiter mit Semaphore implementiert."""
-    manager = multiprocessing.Manager()
-    semaphore = manager.Semaphore(max_calls_per_minute)  # Startet mit 200
-
-    # Refill-Intervall für 200 Anfragen pro Minute
-    refill_interval = 60 / max_calls_per_minute
-
-    def refill_tokens():
-        while True:
-            time.sleep(refill_interval)
-            with semaphore._Semaphore__cond:  # Zugriff auf internen Zähler der Semaphore
-                if semaphore._value < max_calls_per_minute:
-                    semaphore.release()  # Füge ein Token hinzu
-                    logging.info("Token refilled.")
-                else:
-                    logging.info("Max token limit reached; no refill needed.")
-
-    # Startet den Refill-Thread
-    refill_thread = multiprocessing.Process(target=refill_tokens)
-    refill_thread.daemon = True
-    refill_thread.start()
-
-    # Der eigentliche Decorator
-    def decorator(func):
-        @wraps(func)
-        def wrapper(*args, **kwargs):
-            while not semaphore.acquire(
-                timeout=0.1
-            ):  # Warte, bis ein Token verfügbar ist
-                logging.info("Waiting for token...")
-            return func(*args, **kwargs)
-
-        return wrapper
-
-    return decorator
 
 
 os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = os.path.expanduser(
@@ -116,7 +77,6 @@ safety_settings = [
 
 
 # Zusammenfassungsfunktion
-@rate_limited(200)  # Limitiert auf 200 Aufrufe pro Minute
 def generate_summary(text, company_title, company_industry):
     region = random.choice(REGIONS)
     init_vertex_ai_for_region(region)
