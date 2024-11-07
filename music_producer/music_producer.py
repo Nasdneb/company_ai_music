@@ -11,6 +11,7 @@ import uuid
 import logging
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
+from dotenv import load_dotenv
 
 # Logging mit PID initialisieren
 logging.basicConfig(
@@ -26,17 +27,21 @@ logging.getLogger("botocore").setLevel(logging.WARNING)
 # DynamoDB und S3 initialisieren
 dynamodb = boto3.resource("dynamodb")
 s3 = boto3.client("s3")
-songtext_semaphore = threading.Semaphore(1)
-songtext_waittime = 2
-# Globale
-table_name = "company_info"
-progress_file = "songs_progress.json"
-num_workers = 10
-num_batches = 2
-debug_mode = True
-seq = False
 
-piapi_key = "8d375925086b0b6b1d47adf66724077612932a2f11fc52b7e0dc5c3796bfcff4"
+# .env-Datei laden
+load_dotenv(".env.music_production")
+
+# Werte aus .env laden und Variablen zuweisen
+songtext_semaphore = threading.Semaphore(int(os.getenv("SONGTEXT_SEMAPHORE", 1)))
+songtext_waittime = int(os.getenv("SONGTEXT_WAITTIME", 2))
+table_name = os.getenv("TABLE_NAME", "company_info")
+progress_file = os.getenv("PROGRESS_FILE", "songs_progress.json")
+num_workers = int(os.getenv("NUM_WORKERS", 10))
+num_batches = int(os.getenv("NUM_BATCHES", 2))
+debug_mode = os.getenv("DEBUG_MODE", "True").lower() in ("true", "1")
+seq = os.getenv("SEQ", "False").lower() in ("true", "1")
+piapi_key = os.getenv("PIAPI_KEY", "")
+max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende Einträge
 
 
 # Lade Fortschritt
@@ -80,21 +85,48 @@ def get_song_info_piapi(task_id):
 
 def get_song_ids_with_retry_piapi(task_id, max_attempts=10):
     attempt = 0
-    song_urls = None
 
     while attempt < max_attempts:
         # Basis-URL für den GET-Request
         song_infos = get_song_info_piapi(task_id)
-        keys = list(song_infos["data"]["output"]["clips"].keys())
-        if keys:
-            logging.info(f"got id's after {attempt * 2} seconds")
-            return keys
-        logging.info(f"get ids attempt {attempt} failed")
-        # Warte 2 sekunden
 
+        # Überprüfen, ob `song_infos` nicht `None` ist
+        if song_infos is None:
+            logging.warning(
+                f"Attempt {attempt} failed: `get_song_info_piapi` returned None"
+            )
+            attempt += 1
+            time.sleep(2)
+            continue
+
+        # Prüfen, ob der Status "failed" ist
+        status = song_infos.get("data", {}).get("status")
+        if status == "failed":
+            logging.error(
+                f"Song generation failed with status 'failed'. Response: {song_infos}"
+            )
+            return None, "failed"  # Bei Fehlschlag "failed" zurückgeben
+
+        # Sicheren Zugriff auf `clips` sicherstellen
+        clips = song_infos.get("data", {}).get("output", {}).get("clips")
+
+        # Prüfen, ob `clips` ein Dictionary ist und keine None
+        if isinstance(clips, dict):
+            keys = list(clips.keys())
+            if keys:
+                # logging.info(f"Got song IDs: {keys}")
+                return keys, "success"
+        else:
+            logging.warning(
+                f"`clips` is None or not a dictionary in attempt {attempt}. Response: {song_infos}"
+            )
+
+        logging.info(f"Attempt {attempt} to get song IDs failed, retrying...")
         time.sleep(2)
-
         attempt += 1
+
+    logging.error("Failed to retrieve song IDs after maximum attempts.")
+    return None, "max_attempts_exceeded"
 
 
 def get_song_url_with_retry_piapi(task_id, max_attempts=10):
@@ -115,7 +147,7 @@ def get_song_url_with_retry_piapi(task_id, max_attempts=10):
             audio_url = first_clip.get("audio_url")
 
             if audio_url:
-                logging.info(f"got audio url after {attempt * 3} seconds")
+                # logging.info(f"got audio url after {attempt * 3} seconds")
                 return audio_url
 
         # Warte 3 sekunden
@@ -142,7 +174,7 @@ def get_songtext_with_retry_piapi(task_id, max_attempts=10):
         song_title = song_infos["data"]["output"]["title"]
 
         if songtext and song_title:
-            logging.info(f"got songtext after {attempt * 3} seconds")
+            # logging.info(f"got songtext after {attempt * 3} seconds")
             return songtext, song_title
         # Warte 3 sekunden
         time.sleep(3)
@@ -178,9 +210,7 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
 
                         # Wenn wir genug Bytes für die ersten 20 Sekunden heruntergeladen haben, stoppen
                         if downloaded_bytes >= bytes_to_download:
-                            logging.info(
-                                f"Download took {(time.time() - start_time):.2f} seconds"
-                            )
+                            # logging.info( f"Download took {(time.time() - start_time):.2f} seconds")
                             break
         else:
             print(
@@ -223,14 +253,14 @@ def generate_and_store_music(entry):
 
         while (songtext is None or song_title is None) and attempt < max_attempts:
             attempt += 1
-            logging.info(
-                f"Attempt {attempt}/{max_attempts} to generate and retrieve song lyrics..."
-            )
+            # logging.info(
+            #     f"Attempt {attempt}/{max_attempts} to generate and retrieve song lyrics..."
+            # )
 
             # Generiere Songtext-Task-ID
             songtext_task_id = generate_songtext_piapi(prompt)
             if songtext_task_id:
-                logging.info("Waiting 3 seconds for lyrics...")
+                logging.info("generating lyrics...")
                 time.sleep(3)
 
                 # Versuche, den Songtext und den Titel abzurufen
@@ -239,7 +269,7 @@ def generate_and_store_music(entry):
                 # Überprüfen, ob das Abrufen erfolgreich war
                 if not (songtext and song_title):
                     logging.warning(
-                        "Failed to retrieve lyrics and title, retrying the entire process..."
+                        f"Attempt: {attempt} Failed to retrieve lyrics and title, retrying the entire process..."
                     )
             else:
                 logging.error("Failed to generate songtext task ID.")
@@ -252,15 +282,45 @@ def generate_and_store_music(entry):
         songtext = "[Very Short Intro]\n" + songtext
 
         # Musikproduktion über Suno API
-        task_id = generate_music_piapi(songtext, song_title, style, negative_style)
+        max_retries = 5
+        attempt = 0
+        song_ids, status = None, None
+        task_id = None
 
-        if task_id:
-            # 30 sekunden auf streaming bereitschaft warten
-            logging.info("waiting 25 seconds for song generation...")
-            time.sleep(25)
-            excerpt_url = None
-            song_ids = get_song_ids_with_retry_piapi(task_id)
-            if not song_ids:
+        while attempt < max_retries:
+            attempt += 1
+
+            # Musikgenerierung mit API starten
+            task_id = generate_music_piapi(songtext, song_title, style, negative_style)
+
+            if task_id:
+                # Warte 30 Sekunden, bis das Streaming verfügbar ist
+                logging.info(f"Generating song attempt {attempt}...")
+                time.sleep(25)
+
+                # Abrufen der Song-IDs
+                song_ids, status = get_song_ids_with_retry_piapi(task_id)
+
+                # Überprüfen, ob die Song-IDs erfolgreich abgerufen wurden
+                if status == "success":
+                    break  # Schleife beenden, da der Abruf erfolgreich war
+                elif status == "failed":
+                    logging.warning(
+                        "Song generation failed, retrying entire process..."
+                    )
+                elif status == "max_attempts_exceeded":
+                    logging.warning(
+                        "Maximum attempts to retrieve song IDs exceeded. retrying"
+                    )
+            else:
+                logging.error("Failed to generate music task ID, retrying...")
+
+        if status != "success":
+            logging.error(
+                "Failed to generate and retrieve song after multiple attempts."
+            )
+        if not song_ids:
+            if task_id:
                 logging.error(f"error retrieving song IDs for task ID {task_id}")
                 # save the task ID at least (and get the songs later maybe)
                 update_dynamodb(
@@ -271,46 +331,44 @@ def generate_and_store_music(entry):
                     task_id,
                 )
                 return
-            song_url = get_song_url_with_retry_piapi(task_id)
-            excerpt_key = f"{song_ids[0]}_excerpt.mp3"
 
-            if song_url:
-                # Generiere einen eindeutigen Dateinamen für jeden Worker
-                unique_filename = f"{worker_id}_{uuid.uuid4().hex[:8]}_excerpt.mp3"
-                excerpt_path = f"/tmp/{unique_filename}"
+        song_url = get_song_url_with_retry_piapi(task_id)
+        excerpt_key = f"{song_ids[0]}_excerpt.mp3"
 
-                # Lade den Song-Excerpt herunter
-                download_excerpt(song_url, excerpt_path)
+        if song_url:
+            # Generiere einen eindeutigen Dateinamen für jeden Worker
+            unique_filename = f"{worker_id}_{uuid.uuid4().hex[:8]}_excerpt.mp3"
+            excerpt_path = f"/tmp/{unique_filename}"
 
-                # Speichere den Excerpt in S3
-                with open(excerpt_path, "rb") as excerpt_file:
-                    s3.put_object(
-                        Bucket="song-excerpts", Key=excerpt_key, Body=excerpt_file
-                    )
-                # Erstelle die URL des Excerpts in S3
-                excerpt_url = f"{s3.meta.endpoint_url}/song-excerpts/{excerpt_key}"
-                # Entferne die temporäre Datei nach dem Hochladen
-                os.remove(excerpt_path)
-            else:
-                excerpt_url = "missing"
-                logging.warning(f"No Song URL found for task_id {task_id}")
+            # Lade den Song-Excerpt herunter
+            download_excerpt(song_url, excerpt_path)
 
-            # Aktualisiere DynamoDB mit der Excerpt-URL
-            update_dynamodb(
-                entry["company_id"],
-                song_ids[0],
-                song_ids[1],
-                excerpt_url,
-                task_id,
-            )
-
-            processing_time = time.time() - start_time
-            logging.info(
-                f"db and progress saved for {entry['company_title']}: {processing_time:.2f}"
-            )
+            # Speichere den Excerpt in S3
+            with open(excerpt_path, "rb") as excerpt_file:
+                s3.put_object(
+                    Bucket="song-excerpts", Key=excerpt_key, Body=excerpt_file
+                )
+            # Erstelle die URL des Excerpts in S3
+            excerpt_url = f"{s3.meta.endpoint_url}/song-excerpts/{excerpt_key}"
+            # Entferne die temporäre Datei nach dem Hochladen
+            os.remove(excerpt_path)
         else:
-            logging.error("Keine Task ID erhalten")
-            return time.time() - start_time
+            excerpt_url = "missing"
+            logging.warning(f"No Song URL found for task_id {task_id}")
+
+        # Aktualisiere DynamoDB mit der Excerpt-URL
+        update_dynamodb(
+            entry["company_id"],
+            song_ids[0],
+            song_ids[1],
+            excerpt_url,
+            task_id,
+        )
+
+        processing_time = time.time() - start_time
+        logging.info(
+            f"<FINISHED>: song generation completed: {entry['company_title']}: {processing_time:.2f}"
+        )
 
     except Exception as e:
         logging.error(f"Fehler bei der Verarbeitung von {entry['company_id']}: {e}")
@@ -411,7 +469,6 @@ def generate_songtext_piapi(prompt):
 def main():
     last_company_id = load_progress()
     batch_size = num_workers  # Begrenze die Anzahl der Einträge im Debug-Modus
-    max_entries = 80000  # Maximal zu verarbeitende Einträge
     processed_entries = 0  # Zähler für die verarbeiteten Einträge
 
     if seq:
@@ -436,11 +493,12 @@ def main():
         return
 
     elif debug_mode:
+        debug_max_entries = batch_size * num_batches
         print(f"DEBUG: Parallele Verarbeitung von {batch_size} Einträgen")
         with ThreadPoolExecutor(max_workers=num_workers) as executor, tqdm(
-            total=max_entries, desc="Processing Companies"
+            total=debug_max_entries, desc="Processing Companies"
         ) as pbar:
-            while processed_entries < batch_size * num_batches:
+            while processed_entries < debug_max_entries:
                 companies, last_evaluated_key = fetch_companies_from_dynamodb(
                     last_company_id, batch_size
                 )
@@ -467,9 +525,9 @@ def main():
                         )
 
                 # Fortschritt speichern
-                # save_progress(
-                #     last_evaluated_key["company_id"] if last_evaluated_key else None
-                # )
+                save_progress(
+                    last_evaluated_key["company_id"] if last_evaluated_key else None
+                )
 
                 if last_evaluated_key:
                     last_company_id = last_evaluated_key["company_id"]
@@ -477,8 +535,10 @@ def main():
                     break
 
                 # Prüfe, ob das Limit erreicht ist
-                if processed_entries >= batch_size * num_batches:
-                    logging.info("Maximale Anzahl von 80.000 Einträgen erreicht.")
+                if processed_entries >= debug_max_entries:
+                    logging.info(
+                        f"Maximale Anzahl von {debug_max_entries} Einträgen erreicht."
+                    )
                     break
 
     else:
@@ -524,7 +584,9 @@ def main():
 
                 # Prüfe, ob das Limit erreicht ist
                 if processed_entries >= max_entries:
-                    logging.info("Maximale Anzahl von 80.000 Einträgen erreicht.")
+                    logging.info(
+                        f"Maximale Anzahl von {max_entries} Einträgen erreicht."
+                    )
                     break
 
 
