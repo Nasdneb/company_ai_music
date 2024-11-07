@@ -153,39 +153,24 @@ def clean_items_multithreaded(attributes_to_remove, items, max_workers=10):
 
 def fetch_segment(segment, total_segments):
     """
-    Führt den Scan eines bestimmten Segments in der DynamoDB-Tabelle durch.
-    Verwendet ProjectionExpression und FilterExpression, um nur die benötigten Daten abzurufen.
+    Führt einen Scan für ein bestimmtes Segment durch und beginnt optional ab einer bestimmten company_id,
+    wobei der Startschlüssel nur im ersten Segment gesetzt wird.
     """
-    items = []
-
-    # Expression Attribute Names, um reservierte Schlüsselwörter wie "url" zu umgehen
-    expression_attribute_names = {
-        "#company_id": "company_id",
-        "#company_title": "company_title",
-        "#industry": "industry",
-        "#url": "url",
-        "#company_description": "company_description",
+    table = dynamodb.Table("company_info")
+    scan_kwargs = {
+        "Segment": segment,
+        "TotalSegments": total_segments,
     }
 
-    response = table.scan(
-        Segment=segment,
-        TotalSegments=total_segments,
-        ProjectionExpression="#company_id, #company_title, #industry, #url, #company_description",  # Platzhalter für reservierte Namen
-        ExpressionAttributeNames=expression_attribute_names,  # Zuordnung der Platzhalter
-    )
+    response = table.scan(**scan_kwargs)
+    items = response.get("Items", [])
 
-    while True:
-        items.extend(response["Items"])
-        if "LastEvaluatedKey" in response:
-            response = table.scan(
-                Segment=segment,
-                TotalSegments=total_segments,
-                ExclusiveStartKey=response["LastEvaluatedKey"],
-                ProjectionExpression="#company_id, #company_title, #industry, #url, #company_description",
-                ExpressionAttributeNames=expression_attribute_names,  # Zuordnung der Platzhalter
-            )
-        else:
-            break
+    # Weiter scannen, wenn weitere Seiten vorhanden sind
+    while "LastEvaluatedKey" in response:
+        # Aktualisiere `scan_kwargs` mit dem neuen Startschlüssel
+        scan_kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+        response = table.scan(**scan_kwargs)
+        items.extend(response.get("Items", []))
 
     return items
 
@@ -199,7 +184,7 @@ def fetch_items_concurrently(total_segments=TOTAL_SEGMENTS, limit=None):
     segment_results = [None] * total_segments  # Ergebnisse nach Segment speichern
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=total_segments) as executor:
-        # Starte parallele Scans für jedes Segment
+        # Starte parallele Scans für jedes Segment und übergebe start_company_id
         future_to_segment = {
             executor.submit(fetch_segment, segment, total_segments): segment
             for segment in range(total_segments)
@@ -229,3 +214,33 @@ def fetch_items_concurrently(total_segments=TOTAL_SEGMENTS, limit=None):
                     break
 
     return items[:limit] if limit else items
+
+
+def fetch_all_items(limit=None, start_company_id=None):
+    """Holt alle Items aus DynamoDB und beginnt optional ab start_company_id."""
+    items = []
+    scan_kwargs = {}
+
+    # Setze den Startschlüssel, wenn vorhanden
+    if start_company_id:
+        scan_kwargs["ExclusiveStartKey"] = {"company_id": start_company_id}
+
+    # Abrufen aller Einträge
+    with tqdm(total=limit if limit else 100000, desc="Lade Items") as pbar:
+        while True:
+            response = table.scan(**scan_kwargs)
+            items.extend(response.get("Items", []))
+            pbar.update(len(response.get("Items", [])))
+
+            # Abbruch, wenn das Limit erreicht ist
+            if limit and len(items) >= limit:
+                items = items[:limit]
+                break
+
+            # Fortsetzen, falls weitere Seiten vorhanden sind
+            if "LastEvaluatedKey" in response:
+                scan_kwargs["ExclusiveStartKey"] = response["LastEvaluatedKey"]
+            else:
+                break
+
+    return items
