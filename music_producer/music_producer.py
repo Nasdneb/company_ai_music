@@ -4,10 +4,13 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import threading
+import multiprocessing
 from urllib.parse import quote
 import time
 import uuid
 import logging
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from tqdm import tqdm
 
 # Logging mit PID initialisieren
 logging.basicConfig(
@@ -23,24 +26,17 @@ logging.getLogger("botocore").setLevel(logging.WARNING)
 # DynamoDB und S3 initialisieren
 dynamodb = boto3.resource("dynamodb")
 s3 = boto3.client("s3")
-
-# Globale Variablen
+songtext_semaphore = threading.Semaphore(1)
+songtext_waittime = 2
+# Globale
 table_name = "company_info"
 progress_file = "songs_progress.json"
 num_workers = 10
+num_batches = 2
 debug_mode = True
-seq = True
-# Semaphore, das maximal 3 gleichzeitige Anfragen zulässt
-semaphore = threading.Semaphore(3)
+seq = False
 
 piapi_key = "8d375925086b0b6b1d47adf66724077612932a2f11fc52b7e0dc5c3796bfcff4"
-
-# vercel
-vercel = "https://suno-api-sage-phi.vercel.app"
-# local
-localhost = "http://localhost:3000"
-
-host = localhost
 
 
 # Lade Fortschritt
@@ -82,61 +78,26 @@ def get_song_info_piapi(task_id):
         return None
 
 
-def get_song_ids_with_retry_piapi(task_id, max_attempts=5):
+def get_song_ids_with_retry_piapi(task_id, max_attempts=10):
     attempt = 0
     song_urls = None
 
     while attempt < max_attempts:
         # Basis-URL für den GET-Request
         song_infos = get_song_info_piapi(task_id)
+        keys = list(song_infos["data"]["output"]["clips"].keys())
+        if keys:
+            logging.info(f"got id's after {attempt * 2} seconds")
+            return keys
+        logging.info(f"get ids attempt {attempt} failed")
+        # Warte 2 sekunden
 
-        if song_infos:
-            return list(song_infos["data"]["output"]["clips"].keys())
-
-        # Warte 3 sekunden
-        logging.info(
-            f"<get_song_ids> Versuch {attempt + 1} fehlgeschlagen, warte 2 Sekunden..."
-        )
         time.sleep(2)
 
         attempt += 1
 
 
-def get_song_info(song_ids):
-    # Basis-URL für den GET-Request
-    base_url = f"{host}/api/get"
-
-    # Die Song-IDs als durch "," getrennten String formatieren
-    ids_string = ",".join(song_ids)
-
-    # Die Song-IDs URL-kodieren
-    url_ids = quote(ids_string)
-
-    # URL mit Query-String für die IDs zusammenbauen
-    full_url = f"{base_url}?ids={url_ids}"
-
-    headers = {
-        "Content-Type": "application/json",
-        "accept": "application/json",
-    }
-
-    try:
-        with semaphore:
-            # HTTP GET-Anfrage senden
-            response = requests.get(full_url, headers=headers)
-
-            if response.status_code == 200:
-                return response.json()
-            else:
-                print(f"Fehler bei der Anfrage: {response.status_code}")
-                print(response.text)
-                return None
-    except Exception as e:
-        print(f"Es ist ein Fehler aufgetreten: {e}")
-        return None
-
-
-def get_song_url_with_retry_piapi(task_id, max_attempts=8):
+def get_song_url_with_retry_piapi(task_id, max_attempts=10):
     attempt = 0
     song_urls = None
 
@@ -154,12 +115,10 @@ def get_song_url_with_retry_piapi(task_id, max_attempts=8):
             audio_url = first_clip.get("audio_url")
 
             if audio_url:
+                logging.info(f"got audio url after {attempt * 3} seconds")
                 return audio_url
 
         # Warte 3 sekunden
-        logging.info(
-            f"<get_audio_url> Versuch {attempt + 1} fehlgeschlagen, warte 3 Sekunden..."
-        )
         time.sleep(3)
 
         attempt += 1
@@ -167,73 +126,35 @@ def get_song_url_with_retry_piapi(task_id, max_attempts=8):
     return None
 
 
-def get_songtext_with_retry_piapi(task_id, max_attempts=8):
+def get_songtext_with_retry_piapi(task_id, max_attempts=10):
     attempt = 0
     songtext = None
     song_title = None
 
     while attempt < max_attempts:
         song_infos = get_song_info_piapi(task_id)
+        status = song_infos.get("data", {}).get("status", "Unknown status")
+        if status == "failed":
+            logging.info(f"lyrics generation failed")
+            return None, None
 
         songtext = song_infos["data"]["output"]["text"]
         song_title = song_infos["data"]["output"]["title"]
 
         if songtext and song_title:
+            logging.info(f"got songtext after {attempt * 3} seconds")
             return songtext, song_title
-
         # Warte 3 sekunden
-        logging.info(
-            f"<get_audio_url> Versuch {attempt + 1} fehlgeschlagen, warte 3 Sekunden..."
-        )
         time.sleep(3)
 
         attempt += 1
 
-    return None
-
-
-def get_song_url_with_retry(song_ids, max_attempts=8):
-    attempt = 0
-    song_urls = None
-
-    while attempt < max_attempts:
-        song_infos = get_song_info(song_ids)
-
-        if song_infos[0]["audio_url"]:
-            return song_infos[0]["audio_url"]
-
-        # Warte 3 sekunden
-        print(f"Versuch {attempt + 1} fehlgeschlagen, warte 3 Sekunden...")
-        time.sleep(3)
-
-        attempt += 1
-
-    return None
-
-
-def check_song_completed(song_ids, start_time):
-    attempt = 0
-    song_urls = None
-
-    while True:
-        song_infos = get_song_info(song_ids)
-        middle_time = time.time() - start_time
-        print(f"time passed: {middle_time:.2f}s")
-        print(f"song status: {song_infos[0]["status"]}")
-        if song_infos[0]["status"] == "complete":
-            return
-
-        # Warte 3 sekunden
-        print(f"Versuch {attempt + 1} fehlgeschlagen, warte 3 Sekunden...")
-        time.sleep(3)
-
-        attempt += 1
-
-    return None
+    return None, None
 
 
 def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
     try:
+        start_time = time.time()
         # Verzeichnis erstellen, falls es nicht existiert
         directory = os.path.dirname(output_path)
         if not os.path.exists(directory):
@@ -247,8 +168,6 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
             # Berechne die Datenmenge, die für 20 Sekunden benötigt wird (in KB)
             bytes_to_download = (estimated_bitrate_kbps * 20 * 1024) // 8
 
-            print(f"Erwartete Downloadgröße für 20 Sekunden: {bytes_to_download} Bytes")
-
             downloaded_bytes = 0
             with open(output_path, "wb") as f:
                 # Lade den Inhalt in Chunks herunter
@@ -259,8 +178,8 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
 
                         # Wenn wir genug Bytes für die ersten 20 Sekunden heruntergeladen haben, stoppen
                         if downloaded_bytes >= bytes_to_download:
-                            print(
-                                f"Download der ersten 20 Sekunden abgeschlossen. Bytes heruntergeladen: {downloaded_bytes}"
+                            logging.info(
+                                f"Download took {(time.time() - start_time):.2f} seconds"
                             )
                             break
         else:
@@ -276,6 +195,7 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
 def generate_and_store_music(entry):
     logging.info(f"starting generation for {entry["company_title"]}")
     start_time = time.time()
+    company_description = entry.get("company_description", "")
     try:
         # Worker-ID für den Dateinamen generieren
         worker_id = threading.current_thread().name
@@ -283,22 +203,53 @@ def generate_and_store_music(entry):
         style = "Charts, Pop-Rock, Eingängig, Optimistisch"
         negative_style = "hard rock, metal"
         prompt = f"""
-        Firmenmusik für {entry["company_title"]} 
-        aus Branche {entry["industry"]}
+        Firmenmusik für "{entry["company_title"]}" 
+        aus Branche "{entry["industry"]}"
         auf deutsch.
-        Firmenname am Ende des 1. Vers nennen. 
-        Stil ist {style}
+        Firmenname am Anfang des 1. Vers nennen. 
+        Stil ist {style}.
+
+        {company_description}
         """
         # Songtext generieren
-        songtext_task_id = generate_songtext_piapi(prompt)
-        if songtext_task_id:
-            logging.info("waiting 5 seconds for lyrics...")
-            time.sleep(5)
-            songtext, song_title = get_songtext_with_retry_piapi(songtext_task_id)
+        max_prompt_length = 1000
+        prompt = (
+            prompt[:max_prompt_length] if len(prompt) > max_prompt_length else prompt
+        )
+
+        max_attempts = 5
+        attempt = 0
+        songtext, song_title = None, None
+
+        while (songtext is None or song_title is None) and attempt < max_attempts:
+            attempt += 1
+            logging.info(
+                f"Attempt {attempt}/{max_attempts} to generate and retrieve song lyrics..."
+            )
+
+            # Generiere Songtext-Task-ID
+            songtext_task_id = generate_songtext_piapi(prompt)
+            if songtext_task_id:
+                logging.info("Waiting 3 seconds for lyrics...")
+                time.sleep(3)
+
+                # Versuche, den Songtext und den Titel abzurufen
+                songtext, song_title = get_songtext_with_retry_piapi(songtext_task_id)
+
+                # Überprüfen, ob das Abrufen erfolgreich war
+                if not (songtext and song_title):
+                    logging.warning(
+                        "Failed to retrieve lyrics and title, retrying the entire process..."
+                    )
+            else:
+                logging.error("Failed to generate songtext task ID.")
+                break
 
         if not songtext and song_title:
             logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
             return
+
+        songtext = "[Very Short Intro]\n" + songtext
 
         # Musikproduktion über Suno API
         task_id = generate_music_piapi(songtext, song_title, style, negative_style)
@@ -311,6 +262,14 @@ def generate_and_store_music(entry):
             song_ids = get_song_ids_with_retry_piapi(task_id)
             if not song_ids:
                 logging.error(f"error retrieving song IDs for task ID {task_id}")
+                # save the task ID at least (and get the songs later maybe)
+                update_dynamodb(
+                    entry["company_id"],
+                    "missing",
+                    "missing",
+                    "missing",
+                    task_id,
+                )
                 return
             song_url = get_song_url_with_retry_piapi(task_id)
             excerpt_key = f"{song_ids[0]}_excerpt.mp3"
@@ -333,10 +292,17 @@ def generate_and_store_music(entry):
                 # Entferne die temporäre Datei nach dem Hochladen
                 os.remove(excerpt_path)
             else:
+                excerpt_url = "missing"
                 logging.warning(f"No Song URL found for task_id {task_id}")
 
             # Aktualisiere DynamoDB mit der Excerpt-URL
-            update_dynamodb(entry["company_id"], song_ids[0], song_ids[1], excerpt_url)
+            update_dynamodb(
+                entry["company_id"],
+                song_ids[0],
+                song_ids[1],
+                excerpt_url,
+                task_id,
+            )
 
             processing_time = time.time() - start_time
             logging.info(
@@ -352,7 +318,7 @@ def generate_and_store_music(entry):
 
 
 # DynamoDB-Update
-def update_dynamodb(company_id, song1_key, song2_key, song_excerpt_url):
+def update_dynamodb(company_id, song1_key, song2_key, song_excerpt_url, task_id):
     # Aktuellen Unix-Timestamp erhalten (Sekunden seit 1. Januar 1970)
     current_timestamp = int(time.time())
 
@@ -360,12 +326,13 @@ def update_dynamodb(company_id, song1_key, song2_key, song_excerpt_url):
     table = dynamodb.Table(table_name)
     table.update_item(
         Key={"company_id": company_id},
-        UpdateExpression="SET song1_id = :key1, song2_id = :key2, song_excerpt_url = :excerpt, song_produced = :produced",
+        UpdateExpression="SET song1_id = :key1, song2_id = :key2, song_excerpt_url = :excerpt, song_produced = :produced, piapi_task_id = :task_id",
         ExpressionAttributeValues={
             ":key1": song1_key,
             ":key2": song2_key,
             ":excerpt": song_excerpt_url,
             ":produced": current_timestamp,  # Aktueller Timestamp
+            ":task_id": task_id,  # Aktueller Timestamp
         },
     )
 
@@ -378,88 +345,6 @@ def fetch_companies_from_dynamodb(last_company_id, batch_size):
         scan_kwargs["ExclusiveStartKey"] = {"company_id": last_company_id}
     response = table.scan(**scan_kwargs)
     return response["Items"], response.get("LastEvaluatedKey", None)
-
-
-# Musik mit der Suno API generieren
-def generate_songtext(prompt):
-    url = f"{host}/api/generate_lyrics"
-    payload = {"prompt": prompt}
-    headers = {
-        "Content-Type": "application/json",
-        "accept": "application/json",  # Optionaler Header wie in deinem cURL-Beispiel
-    }
-    try:
-        response = requests.post(url, json=payload, headers=headers)
-        if response.status_code == 200:
-            return response.json()
-        else:
-            print(f"Fehler bei der Anfrage: {response.status_code}")
-            print(response.text)
-            return []
-    except Exception as e:
-        print(f"Es ist ein Fehler aufgetreten: {e}")
-        return []
-
-
-# Musik mit der Suno API generieren
-def generate_music(prompt):
-    url = f"{host}/api/generate"
-    payload = {
-        "prompt": prompt,
-        "make_instrumental": False,
-        "model": "chirp-v3-5|chirp-v3-0",
-        "wait_audio": False,
-    }
-    headers = {
-        "Content-Type": "application/json",
-        "accept": "application/json",  # Optionaler Header wie in deinem cURL-Beispiel
-    }
-    try:
-        response = requests.post(url, json=payload, headers=headers)
-        if response.status_code == 200:
-            result = response.json()
-            song_ids = [clip["id"] for clip in result]
-            print("Generierte Song-IDs:", song_ids)
-            return song_ids
-        else:
-            print(f"Fehler bei der Anfrage: {response.status_code}")
-            print(response.text)
-            return []
-    except Exception as e:
-        print(f"Es ist ein Fehler aufgetreten: {e}")
-        return []
-
-
-# Musik mit der Topmediai API generieren
-def generate_music_topmedia(prompt):
-    apikey = "712a818bb41041fea2e7d1b767fb7bc7"
-    url = "https://api.topmediai.com/v1/music"
-    payload = {
-        "is_auto": 1,
-        "prompt": prompt,
-        "lyrics": "",
-        "title": "",
-        "instrumental": 0,
-    }
-    headers = {
-        "x-api-key": "712a818bb41041fea2e7d1b767fb7bc7",
-        "Content-Type": "application/json",
-        "accept": "application/json",  # Optionaler Header wie in deinem cURL-Beispiel
-    }
-    try:
-        response = requests.post(url, json=payload, headers=headers)
-        if response.status_code == 200:
-            result = response.json()
-            item_uuids = [item["item_uuid"] for item in result["data"]]
-            print("Generierte Song-IDs:", item_uuids)
-            return item_uuids
-        else:
-            print(f"Fehler bei der Anfrage: {response.status_code}")
-            print(response.text)
-            return []
-    except Exception as e:
-        print(f"Es ist ein Fehler aufgetreten: {e}")
-        return []
 
 
 def generate_music_piapi(songtext, title, style, negative_style):
@@ -494,7 +379,6 @@ def generate_music_piapi(songtext, title, style, negative_style):
 
 
 def generate_songtext_piapi(prompt):
-    start_time = time.time()
     endpoint = "https://api.piapi.ai/api/v1/task"
     headers = {"X-API-KEY": piapi_key}
     data = {
@@ -510,40 +394,25 @@ def generate_songtext_piapi(prompt):
         },
     }
 
-    try:
-        response = requests.post(endpoint, headers=headers, json=data)
-        response_data = response.json()
-
-        return response_data["data"]["task_id"]
-    except Exception as e:
-        logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
-        return []
-
-
-def test_song_time():
-    start_time = time.time()
-    song_ids = generate_music_topmedia("a really heavy heavy heavy metal song!!!")
-
-    end_time = time.time() - start_time
-    print(f"it took {end_time:.2f} seconds")
-
-
-def test_stream():
-    start_time = time.time()
-    excerpt_path = "/tmp/excepert.mp3"
-    download_excerpt(
-        "https://s3.eu-north-1.amazonaws.com/song-excerpts/612fb66e-b9bf-4423-a874-7860573d04cc_excerpt",
-        excerpt_path,
-    )
-    os.remove(excerpt_path)
-    end_time = time.time() - start_time
-    print(f"it took {end_time:.2f} seconds")
+    with songtext_semaphore:
+        try:
+            response = requests.post(endpoint, headers=headers, json=data)
+            response_data = response.json()
+            time.sleep(songtext_waittime)
+            return response_data["data"]["task_id"]
+        except Exception as e:
+            logging.error(
+                f"<generate_songtext_piapi> Es ist ein Fehler aufgetreten: {e}"
+            )
+            return []
 
 
 # Hauptprozess
 def main():
     last_company_id = load_progress()
     batch_size = num_workers  # Begrenze die Anzahl der Einträge im Debug-Modus
+    max_entries = 80000  # Maximal zu verarbeitende Einträge
+    processed_entries = 0  # Zähler für die verarbeiteten Einträge
 
     if seq:
         print(f"SEQUENTIELLE Verarbeitung von {batch_size} Einträgen")
@@ -551,11 +420,15 @@ def main():
             last_company_id, batch_size
         )
 
-        # Sequentielle Verarbeitung
+        # Sequentielle Verarbeitung mit Begrenzung
         for company in companies:
+            if processed_entries >= max_entries:
+                print("Maximale Anzahl von 80.000 Einträgen erreicht.")
+                return
             try:
                 generate_and_store_music(company)
                 save_progress(company["company_id"])
+                processed_entries += 1
             except Exception as e:
                 logging.error(
                     f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
@@ -563,36 +436,11 @@ def main():
         return
 
     elif debug_mode:
-        logging.info(
-            f"DEBUG-MODUS: Verarbeite parallel {batch_size} Einträge mit {num_workers} Threads"
-        )
-        companies, last_evaluated_key = fetch_companies_from_dynamodb(
-            last_company_id, batch_size
-        )
-
-        # Parallelisierte Verarbeitung mit ThreadPoolExecutor
-        with ThreadPoolExecutor(max_workers=num_workers) as executor:
-            future_to_company = {
-                executor.submit(generate_and_store_music, company): company
-                for company in companies
-            }
-
-        # Warten auf den Abschluss der Worker
-        for future in as_completed(future_to_company):
-            company = future_to_company[future]
-            try:
-                future.result()  # Ergebnis der Verarbeitung abwarten
-            except Exception as e:
-                logging.error(
-                    f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
-                )
-
-        # Fortschritt speichern
-        save_progress(last_evaluated_key["company_id"] if last_evaluated_key else None)
-
-    else:
-        with ThreadPoolExecutor(max_workers=num_workers) as executor:
-            while True:
+        print(f"DEBUG: Parallele Verarbeitung von {batch_size} Einträgen")
+        with ThreadPoolExecutor(max_workers=num_workers) as executor, tqdm(
+            total=max_entries, desc="Processing Companies"
+        ) as pbar:
+            while processed_entries < batch_size * num_batches:
                 companies, last_evaluated_key = fetch_companies_from_dynamodb(
                     last_company_id, batch_size
                 )
@@ -600,17 +448,65 @@ def main():
                     logging.info("Alle Unternehmen sind verarbeitet.")
                     break
 
-                # Parallele Verarbeitung der Jobs
+                # Parallele Verarbeitung der Jobs mit Fortschrittsanzeige
                 future_to_company = {
                     executor.submit(generate_and_store_music, company): company
                     for company in companies
                 }
 
-                # Überwachung der Worker
+                # Überwachung der Worker und Aktualisierung der Fortschrittsanzeige
                 for future in as_completed(future_to_company):
                     company = future_to_company[future]
                     try:
                         future.result()
+                        processed_entries += 1
+                        pbar.update(1)
+                    except Exception as e:
+                        logging.error(
+                            f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
+                        )
+
+                # Fortschritt speichern
+                # save_progress(
+                #     last_evaluated_key["company_id"] if last_evaluated_key else None
+                # )
+
+                if last_evaluated_key:
+                    last_company_id = last_evaluated_key["company_id"]
+                else:
+                    break
+
+                # Prüfe, ob das Limit erreicht ist
+                if processed_entries >= batch_size * num_batches:
+                    logging.info("Maximale Anzahl von 80.000 Einträgen erreicht.")
+                    break
+
+    else:
+        print(f"Parallele Verarbeitung von {max_entries} Einträgen")
+        with ThreadPoolExecutor(max_workers=num_workers) as executor, tqdm(
+            total=max_entries, desc="Processing Companies"
+        ) as pbar:
+            while processed_entries < max_entries:
+                companies, last_evaluated_key = fetch_companies_from_dynamodb(
+                    last_company_id, batch_size
+                )
+                if not companies:
+                    logging.info("Alle Unternehmen sind verarbeitet.")
+                    break
+
+                # Parallele Verarbeitung der Jobs mit Fortschrittsanzeige
+                future_to_company = {
+                    executor.submit(generate_and_store_music, company): company
+                    for company in companies
+                }
+
+                # Überwachung der Worker und Aktualisierung der Fortschrittsanzeige
+                for future in as_completed(future_to_company):
+                    company = future_to_company[future]
+                    try:
+                        future.result()
+                        processed_entries += 1
+                        pbar.update(1)
                     except Exception as e:
                         logging.error(
                             f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
@@ -624,6 +520,11 @@ def main():
                 if last_evaluated_key:
                     last_company_id = last_evaluated_key["company_id"]
                 else:
+                    break
+
+                # Prüfe, ob das Limit erreicht ist
+                if processed_entries >= max_entries:
+                    logging.info("Maximale Anzahl von 80.000 Einträgen erreicht.")
                     break
 
 
