@@ -223,7 +223,7 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
 
 # Musik generieren und in DynamoDB speichern
 def generate_and_store_music(entry):
-    logging.info(f"starting generation for {entry["company_title"]}")
+    logging.info(f"starting generation for {entry['company_title']}")
     start_time = time.time()
     company_description = entry.get("company_description", "")
     try:
