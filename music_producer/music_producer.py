@@ -12,6 +12,8 @@ import logging
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
 from dotenv import load_dotenv
+from queue import Queue
+from firm_data_scraper.helper import db_helper
 
 # Logging mit PID initialisieren
 logging.basicConfig(
@@ -38,26 +40,46 @@ table_name = os.getenv("TABLE_NAME", "company_info")
 progress_file = os.getenv("PROGRESS_FILE", "songs_progress.json")
 num_workers = int(os.getenv("NUM_WORKERS", 10))
 num_batches = int(os.getenv("NUM_BATCHES", 2))
-debug_mode = os.getenv("DEBUG_MODE", "True").lower() in ("true", "1")
 seq = os.getenv("SEQ", "False").lower() in ("true", "1")
 piapi_key = os.getenv("PIAPI_KEY", "")
 max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende Einträge
 
+# Warteschlange für die Items
+item_queue = Queue()
+progress_lock = threading.Lock()
+# Fortschrittswerte initialisieren
+progress = {"last_company_id": None, "succeeded": 0, "failed": 0}
+
 
 # Lade Fortschritt
 def load_progress():
+    global progress
+    """Lädt die letzte gespeicherte company_id vom Fortschritt."""
     try:
-        with open(progress_file, "r") as file:
-            progress_data = json.load(file)
-            return progress_data.get("last_company_id", None)
-    except FileNotFoundError:
-        return None
+        with open(progress_file, "r") as f:
+            progress = json.load(f)
+            return progress.get("last_company_id")
+    except (FileNotFoundError, json.JSONDecodeError):
+        return None  # Kein gespeicherter Fortschritt vorhanden
 
 
 # Speichere Fortschritt
-def save_progress(last_company_id):
-    with open(progress_file, "w") as file:
-        json.dump({"last_company_id": last_company_id}, file)
+def save_progress(company_id=None, succeeded=False, failed=False):
+    """Speichert die aktuelle company_id, succeeded_count und failed_count in einer Datei."""
+    global progress
+
+    with progress_lock:  # Threadsichere Sperre aktivieren
+        # Fortschritt aktualisieren
+        if company_id:
+            progress["last_company_id"] = company_id
+        if succeeded:
+            progress["succeeded"] += 1
+        if failed:
+            progress["failed"] += 1
+
+        # Fortschritt in die Datei schreiben
+        with open(progress_file, "w") as f:
+            json.dump(progress, f)
 
 
 # Song lokal speichern
@@ -102,9 +124,7 @@ def get_song_ids_with_retry_piapi(task_id, max_attempts=10):
         # Prüfen, ob der Status "failed" ist
         status = song_infos.get("data", {}).get("status")
         if status == "failed":
-            logging.error(
-                f"Song generation failed with status 'failed'. Response: {song_infos}"
-            )
+            logging.error(f"Song generation failed with status 'failed'")
             return None, "failed"  # Bei Fehlschlag "failed" zurückgeben
 
         # Sicheren Zugriff auf `clips` sicherstellen
@@ -277,6 +297,7 @@ def generate_and_store_music(entry):
 
         if not songtext and song_title:
             logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
+            save_progress(failed=True)
             return
 
         songtext = "[Very Short Intro]\n" + songtext
@@ -330,6 +351,7 @@ def generate_and_store_music(entry):
                     "missing",
                     task_id,
                 )
+                save_progress(failed=True)
                 return
 
         song_url = get_song_url_with_retry_piapi(task_id)
@@ -369,10 +391,12 @@ def generate_and_store_music(entry):
         logging.info(
             f"<FINISHED>: song generation completed: {entry['company_title']}: {processing_time:.2f}"
         )
+        # Fortschritt nach Abschluss speichern
+        save_progress(entry["company_id"], succeeded=True)
 
     except Exception as e:
         logging.error(f"Fehler bei der Verarbeitung von {entry['company_id']}: {e}")
-        return time.time() - start_time
+        save_progress(failed=True)
 
 
 # DynamoDB-Update
@@ -465,6 +489,15 @@ def generate_songtext_piapi(prompt):
             return []
 
 
+def worker(entry):
+    if entry.get("piapi_task_id"):
+        logging.info("company already has a song. skipping")
+        return
+
+    # Verarbeite das Item
+    generate_and_store_music(entry)  # Hauptverarbeitungsfunktion
+
+
 # Hauptprozess
 def main():
     last_company_id = load_progress()
@@ -492,102 +525,19 @@ def main():
                 )
         return
 
-    elif debug_mode:
-        debug_max_entries = batch_size * num_batches
-        print(f"DEBUG: Parallele Verarbeitung von {batch_size} Einträgen")
-        with ThreadPoolExecutor(max_workers=num_workers) as executor, tqdm(
-            total=debug_max_entries, desc="Processing Companies"
-        ) as pbar:
-            while processed_entries < debug_max_entries:
-                companies, last_evaluated_key = fetch_companies_from_dynamodb(
-                    last_company_id, batch_size
-                )
-                if not companies:
-                    logging.info("Alle Unternehmen sind verarbeitet.")
-                    break
+    # Optional: Bei Debug-Modus die Anzahl der Einträge begrenzen
+    companies = db_helper.fetch_all_items(
+        limit=max_entries, start_company_id=last_company_id
+    )
 
-                # Parallele Verarbeitung der Jobs mit Fortschrittsanzeige
-                future_to_company = {
-                    executor.submit(generate_and_store_music, company): company
-                    for company in companies
-                }
-
-                # Überwachung der Worker und Aktualisierung der Fortschrittsanzeige
-                for future in as_completed(future_to_company):
-                    company = future_to_company[future]
-                    try:
-                        future.result()
-                        processed_entries += 1
-                        pbar.update(1)
-                    except Exception as e:
-                        logging.error(
-                            f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
-                        )
-
-                # Fortschritt speichern
-                save_progress(
-                    last_evaluated_key["company_id"] if last_evaluated_key else None
-                )
-
-                if last_evaluated_key:
-                    last_company_id = last_evaluated_key["company_id"]
-                else:
-                    break
-
-                # Prüfe, ob das Limit erreicht ist
-                if processed_entries >= debug_max_entries:
-                    logging.info(
-                        f"Maximale Anzahl von {debug_max_entries} Einträgen erreicht."
-                    )
-                    break
-
-    else:
-        print(f"Parallele Verarbeitung von {max_entries} Einträgen")
-        with ThreadPoolExecutor(max_workers=num_workers) as executor, tqdm(
-            total=max_entries, desc="Processing Companies"
-        ) as pbar:
-            while processed_entries < max_entries:
-                companies, last_evaluated_key = fetch_companies_from_dynamodb(
-                    last_company_id, batch_size
-                )
-                if not companies:
-                    logging.info("Alle Unternehmen sind verarbeitet.")
-                    break
-
-                # Parallele Verarbeitung der Jobs mit Fortschrittsanzeige
-                future_to_company = {
-                    executor.submit(generate_and_store_music, company): company
-                    for company in companies
-                }
-
-                # Überwachung der Worker und Aktualisierung der Fortschrittsanzeige
-                for future in as_completed(future_to_company):
-                    company = future_to_company[future]
-                    try:
-                        future.result()
-                        processed_entries += 1
-                        pbar.update(1)
-                    except Exception as e:
-                        logging.error(
-                            f"Fehler bei der Verarbeitung von {company['company_id']}: {e}"
-                        )
-
-                # Fortschritt speichern
-                save_progress(
-                    last_evaluated_key["company_id"] if last_evaluated_key else None
-                )
-
-                if last_evaluated_key:
-                    last_company_id = last_evaluated_key["company_id"]
-                else:
-                    break
-
-                # Prüfe, ob das Limit erreicht ist
-                if processed_entries >= max_entries:
-                    logging.info(
-                        f"Maximale Anzahl von {max_entries} Einträgen erreicht."
-                    )
-                    break
+    with tqdm(total=len(companies), desc="Processing Companies") as pbar:
+        # ThreadPoolExecutor verwenden
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+            # Jeder abgeschlossene Job aktualisiert den Fortschrittsbalken
+            futures = [executor.submit(worker, company) for company in companies]
+            for future in futures:
+                future.result()  # Auf Abschluss des Jobs warten
+                pbar.update(1)  # Fortschrittsbalken aktualisieren
 
 
 if __name__ == "__main__":
