@@ -49,7 +49,6 @@ num_workers = int(os.getenv("NUM_WORKERS", 10))
 num_batches = int(os.getenv("NUM_BATCHES", 2))
 seq = os.getenv("SEQ", "False").lower() in ("true", "1")
 piapi_key = os.getenv("PIAPI_KEY", "")
-logging.info(f"piapi key: {piapi_key}")
 max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende Einträge
 songtext_semaphore = threading.Semaphore(int(os.getenv("SONGTEXT_SEMAPHORE", 1)))
 
@@ -489,7 +488,6 @@ def generate_music_piapi(songtext, title, style, negative_style):
 
 
 def generate_songtext_piapi(prompt):
-    logging.info(f"generate_songtext_piapi, API-Key: {piapi_key}")
     endpoint = "https://api.piapi.ai/api/v1/task"
     headers = {"X-API-KEY": piapi_key}
     data = {
