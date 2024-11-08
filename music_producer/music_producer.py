@@ -14,6 +14,7 @@ from tqdm import tqdm
 from dotenv import load_dotenv
 from queue import Queue
 from firm_data_scraper.helper import db_helper
+from multiprocessing import Semaphore, current_process, Lock
 
 # Logging mit PID initialisieren
 logging.basicConfig(
@@ -34,7 +35,7 @@ s3 = boto3.client("s3")
 load_dotenv(".env.music_production")
 
 # Werte aus .env laden und Variablen zuweisen
-songtext_semaphore = threading.Semaphore(int(os.getenv("SONGTEXT_SEMAPHORE", 1)))
+songtext_semaphore = Semaphore(int(os.getenv("SONGTEXT_SEMAPHORE", 1)))
 songtext_waittime = int(os.getenv("SONGTEXT_WAITTIME", 2))
 table_name = os.getenv("TABLE_NAME", "company_info")
 progress_file = os.getenv("PROGRESS_FILE", "songs_progress.json")
@@ -46,7 +47,7 @@ max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende E
 
 # Warteschlange für die Items
 item_queue = Queue()
-progress_lock = threading.Lock()
+progress_lock = Lock()
 # Fortschrittswerte initialisieren
 progress = {"last_company_id": None, "succeeded": 0, "failed": 0}
 
@@ -124,7 +125,7 @@ def get_song_ids_with_retry_piapi(task_id, max_attempts=10):
         # Prüfen, ob der Status "failed" ist
         status = song_infos.get("data", {}).get("status")
         if status == "failed":
-            logging.error(f"Song generation failed with status 'failed'")
+            logging.error(f"Song generation failed")
             return None, "failed"  # Bei Fehlschlag "failed" zurückgeben
 
         # Sicheren Zugriff auf `clips` sicherstellen
@@ -185,23 +186,34 @@ def get_songtext_with_retry_piapi(task_id, max_attempts=10):
 
     while attempt < max_attempts:
         song_infos = get_song_info_piapi(task_id)
+
+        # Stelle sicher, dass `song_infos` kein `None` ist
+        if song_infos is None:
+            logging.warning("Keine Antwort von get_song_info_piapi erhalten")
+            time.sleep(3)
+            attempt += 1
+            continue
+
+        # Überprüfe den Status der Song-Generierung
         status = song_infos.get("data", {}).get("status", "Unknown status")
         if status == "failed":
-            logging.info(f"lyrics generation failed")
-            return None, None
+            logging.info(f"Lyrics generation failed")
+            return None, None, "failed"
 
-        songtext = song_infos["data"]["output"]["text"]
-        song_title = song_infos["data"]["output"]["title"]
+        # Extrahiere Songtext und Titel, falls vorhanden
+        songtext = song_infos.get("data", {}).get("output", {}).get("text")
+        song_title = song_infos.get("data", {}).get("output", {}).get("title")
 
         if songtext and song_title:
-            # logging.info(f"got songtext after {attempt * 3} seconds")
-            return songtext, song_title
-        # Warte 3 sekunden
-        time.sleep(3)
+            # logging.info(f"Got songtext after {attempt * 3} seconds")
+            return songtext, song_title, "success"
 
+        # Warte 3 Sekunden und versuche es erneut
+        time.sleep(3)
         attempt += 1
 
-    return None, None
+    # Rückgabe von None, None, falls kein Songtext und Titel gefunden werden
+    return None, None, "timeout"
 
 
 def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
@@ -248,8 +260,8 @@ def generate_and_store_music(entry):
     company_description = entry.get("company_description", "")
     try:
         # Worker-ID für den Dateinamen generieren
-        worker_id = threading.current_thread().name
-
+        # worker_id = threading.current_thread().name
+        worker_id = current_process().name
         style = "Charts, Pop-Rock, Eingängig, Optimistisch"
         negative_style = "hard rock, metal"
         prompt = f"""
@@ -261,15 +273,25 @@ def generate_and_store_music(entry):
 
         {company_description}
         """
+        small_prompt = f"""
+        Firmenmusik für "{entry["company_title"]}" 
+        aus Branche "{entry["industry"]}"
+        auf deutsch.
+        Firmenname am Anfang des 1. Vers nennen. 
+        Stil ist {style}.
+        """
         # Songtext generieren
         max_prompt_length = 1000
         prompt = (
             prompt[:max_prompt_length] if len(prompt) > max_prompt_length else prompt
         )
+        prompt = prompt.replace("massiv", "")
+        prompt = prompt.replace("Wände", "")
 
-        max_attempts = 5
+        max_attempts = 3
         attempt = 0
         songtext, song_title = None, None
+        status = ""
 
         while (songtext is None or song_title is None) and attempt < max_attempts:
             attempt += 1
@@ -278,13 +300,18 @@ def generate_and_store_music(entry):
             # )
 
             # Generiere Songtext-Task-ID
-            songtext_task_id = generate_songtext_piapi(prompt)
+            songtext_task_id = generate_songtext_piapi(
+                small_prompt if status == "failed" else prompt
+            )
+
             if songtext_task_id:
                 logging.info("generating lyrics...")
                 time.sleep(3)
 
                 # Versuche, den Songtext und den Titel abzurufen
-                songtext, song_title = get_songtext_with_retry_piapi(songtext_task_id)
+                songtext, song_title, status = get_songtext_with_retry_piapi(
+                    songtext_task_id
+                )
 
                 # Überprüfen, ob das Abrufen erfolgreich war
                 if not (songtext and song_title):
@@ -532,7 +559,7 @@ def main():
 
     with tqdm(total=len(companies), desc="Processing Companies") as pbar:
         # ThreadPoolExecutor verwenden
-        with ThreadPoolExecutor(max_workers=num_workers) as executor:
+        with ProcessPoolExecutor(max_workers=num_workers) as executor:
             # Jeder abgeschlossene Job aktualisiert den Fortschrittsbalken
             futures = [executor.submit(worker, company) for company in companies]
             for future in futures:
