@@ -34,8 +34,14 @@ s3 = boto3.client("s3")
 # .env-Datei laden
 load_dotenv(".env.music_production")
 
+progress = {
+    "last_company_id": "1b866034a51aea7479975952eb6fabd0",
+    "succeeded": 0,
+    "failed": 0,
+}
+progress_lock = Lock()
+
 # Werte aus .env laden und Variablen zuweisen
-songtext_semaphore = Semaphore(int(os.getenv("SONGTEXT_SEMAPHORE", 1)))
 songtext_waittime = int(os.getenv("SONGTEXT_WAITTIME", 2))
 table_name = os.getenv("TABLE_NAME", "company_info")
 progress_file = os.getenv("PROGRESS_FILE", "songs_progress.json")
@@ -44,12 +50,7 @@ num_batches = int(os.getenv("NUM_BATCHES", 2))
 seq = os.getenv("SEQ", "False").lower() in ("true", "1")
 piapi_key = os.getenv("PIAPI_KEY", "")
 max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende Einträge
-
-# Warteschlange für die Items
-item_queue = Queue()
-progress_lock = Lock()
-# Fortschrittswerte initialisieren
-progress = {"last_company_id": None, "succeeded": 0, "failed": 0}
+songtext_semaphore = threading.Semaphore(int(os.getenv("SONGTEXT_SEMAPHORE", 1)))
 
 
 # Lade Fortschritt
@@ -59,7 +60,7 @@ def load_progress():
     try:
         with open(progress_file, "r") as f:
             progress = json.load(f)
-            return progress.get("last_company_id")
+            return progress
     except (FileNotFoundError, json.JSONDecodeError):
         return None  # Kein gespeicherter Fortschritt vorhanden
 
@@ -68,7 +69,6 @@ def load_progress():
 def save_progress(company_id=None, succeeded=False, failed=False):
     """Speichert die aktuelle company_id, succeeded_count und failed_count in einer Datei."""
     global progress
-
     with progress_lock:  # Threadsichere Sperre aktivieren
         # Fortschritt aktualisieren
         if company_id:
@@ -260,8 +260,8 @@ def generate_and_store_music(entry):
     company_description = entry.get("company_description", "")
     try:
         # Worker-ID für den Dateinamen generieren
-        # worker_id = threading.current_thread().name
-        worker_id = current_process().name
+        worker_id = threading.current_thread().name
+        # worker_id = current_process().name
         style = "Charts, Pop-Rock, Eingängig, Optimistisch"
         negative_style = "hard rock, metal"
         prompt = f"""
@@ -508,7 +508,7 @@ def generate_songtext_piapi(prompt):
             response = requests.post(endpoint, headers=headers, json=data)
             response_data = response.json()
             time.sleep(songtext_waittime)
-            return response_data["data"]["task_id"]
+            return response_data.get("data", {}).get("task_id", None)
         except Exception as e:
             logging.error(
                 f"<generate_songtext_piapi> Es ist ein Fehler aufgetreten: {e}"
@@ -527,7 +527,7 @@ def worker(entry):
 
 # Hauptprozess
 def main():
-    last_company_id = load_progress()
+    last_company_id = progress.get("last_company_id")
     batch_size = num_workers  # Begrenze die Anzahl der Einträge im Debug-Modus
     processed_entries = 0  # Zähler für die verarbeiteten Einträge
 
@@ -559,7 +559,7 @@ def main():
 
     with tqdm(total=len(companies), desc="Processing Companies") as pbar:
         # ThreadPoolExecutor verwenden
-        with ProcessPoolExecutor(max_workers=num_workers) as executor:
+        with ThreadPoolExecutor(max_workers=num_workers) as executor:
             # Jeder abgeschlossene Job aktualisiert den Fortschrittsbalken
             futures = [executor.submit(worker, company) for company in companies]
             for future in futures:
