@@ -508,7 +508,12 @@ def generate_songtext_piapi(prompt):
             response = requests.post(endpoint, headers=headers, json=data)
             response_data = response.json()
             time.sleep(songtext_waittime)
-            return response_data.get("data", {}).get("task_id", None)
+            task_id = response_data.get("data", {}).get("task_id", None)
+            if task_id:
+                return task_id
+            else:
+                logging.warning(f"Couldn't receive songtext_task_id: {response_data}")
+                return None
         except Exception as e:
             logging.error(
                 f"<generate_songtext_piapi> Es ist ein Fehler aufgetreten: {e}"
