@@ -94,5 +94,6 @@ $RECYCLE.BIN/
 /firm_data_scraper/test/
 /old_csv's
 sendgrid.env
+
 songs_progress.json
 .env.music_production
