@@ -488,7 +488,7 @@ def generate_music_piapi(songtext, title, style, negative_style):
 
 
 def generate_songtext_piapi(prompt):
-    logging.info("generate_songtext_piapi, API-Key: {piapi_key}")
+    logging.info(f"generate_songtext_piapi, API-Key: {piapi_key}")
     endpoint = "https://api.piapi.ai/api/v1/task"
     headers = {"X-API-KEY": piapi_key}
     data = {
