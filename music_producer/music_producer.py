@@ -32,7 +32,7 @@ dynamodb = boto3.resource("dynamodb")
 s3 = boto3.client("s3")
 
 # .env-Datei laden
-load_dotenv(".env.music_production")
+load_dotenv("./.env.music_production")
 
 progress = {
     "last_company_id": "1b866034a51aea7479975952eb6fabd0",
@@ -49,6 +49,7 @@ num_workers = int(os.getenv("NUM_WORKERS", 10))
 num_batches = int(os.getenv("NUM_BATCHES", 2))
 seq = os.getenv("SEQ", "False").lower() in ("true", "1")
 piapi_key = os.getenv("PIAPI_KEY", "")
+
 max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende Einträge
 songtext_semaphore = threading.Semaphore(int(os.getenv("SONGTEXT_SEMAPHORE", 1)))
 
