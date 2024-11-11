@@ -369,7 +369,7 @@ def generate_and_store_music(entry):
                 #     )
             else:
                 logging.error(
-                    f"error retrieving songtext for company ID {entry["company_id"]}"
+                    f"error retrieving songtext for company ID {entry['company_id']}"
                 )
                 save_progress(failed=True)
                 return
