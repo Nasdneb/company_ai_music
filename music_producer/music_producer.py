@@ -176,9 +176,7 @@ def get_song_ids_with_retry_piapi(task_id, max_attempts=10):
                 # logging.info(f"Got song IDs: {keys}")
                 return keys, "success"
         else:
-            logging.warning(
-                f"`clips` is None or not a dictionary in attempt {attempt}. Response: {song_infos}"
-            )
+            logging.warning(f"`clips` is None or not a dictionary in attempt {attempt}")
 
         logging.info(f"Attempt {attempt} to get song IDs failed, retrying...")
         time.sleep(2)
@@ -397,9 +395,9 @@ def generate_and_store_music(entry):
             task_id = generate_music_piapi(songtext, song_title, style, negative_style)
 
             if task_id:
-                # Warte 25 Sekunden, bis das Streaming verfügbar ist
+                # Warte 30 Sekunden, bis das Streaming verfügbar ist
                 logging.info(f"Generating song attempt {attempt}...")
-                time.sleep(25)
+                time.sleep(35)
 
                 # Abrufen der Song-IDs
                 song_ids, status = get_song_ids_with_retry_piapi(task_id)
@@ -584,7 +582,7 @@ def worker(entry):
         and entry.get("song1_id")
         and entry["song1_id"] != "missing"
     ):
-        logging.info("company already has a song. skipping")
+        # logging.info("company already has a song. skipping")
         return
 
     # Verarbeite das Item
