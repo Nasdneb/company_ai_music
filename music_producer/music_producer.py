@@ -344,7 +344,7 @@ def generate_and_store_music(entry):
             # )
             logging.info(f"generate lyrics with claude...")
             songtext = claude.generate_songtext(prompt)
-            song_title = f"Firmensong {entry["company_title"]}"
+            song_title = f"Firmensong {entry['company_title']}"
             max_title_length = 80
             song_title = (
                 song_title[:max_title_length]
