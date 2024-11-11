@@ -13,12 +13,12 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from tqdm import tqdm
 from dotenv import load_dotenv
 from queue import Queue
-from firm_data_scraper.helper import db_helper
+from firm_data_scraper.helper import db_helper, google_vertex, claude
 from multiprocessing import Semaphore, current_process, Lock
 
 # Logging mit PID initialisieren
 logging.basicConfig(
-    level=logging.DEBUG,
+    level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(process)d - %(message)s",
 )
 
@@ -26,6 +26,7 @@ logging.getLogger("boto3").setLevel(logging.WARNING)
 logging.getLogger("requests").setLevel(logging.WARNING)
 logging.getLogger("urllib3").setLevel(logging.WARNING)
 logging.getLogger("botocore").setLevel(logging.WARNING)
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # DynamoDB und S3 initialisieren
 dynamodb = boto3.resource("dynamodb")
@@ -42,7 +43,7 @@ progress = {
 progress_lock = Lock()
 
 # Werte aus .env laden und Variablen zuweisen
-songtext_waittime = int(os.getenv("SONGTEXT_WAITTIME", 2))
+song_waittime = int(os.getenv("SONG_WAITTIME", 2))
 table_name = os.getenv("TABLE_NAME", "company_info")
 progress_file = os.getenv("PROGRESS_FILE", "songs_progress.json")
 num_workers = int(os.getenv("NUM_WORKERS", 10))
@@ -50,7 +51,44 @@ num_batches = int(os.getenv("NUM_BATCHES", 2))
 seq = os.getenv("SEQ", "False").lower() in ("true", "1")
 piapi_key = os.getenv("PIAPI_KEY", "")
 max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende Einträge
-songtext_semaphore = threading.Semaphore(int(os.getenv("SONGTEXT_SEMAPHORE", 1)))
+song_semaphore = threading.Semaphore(int(os.getenv("SONG_SEMAPHORE", 1)))
+
+
+class RateLimiter:
+    def __init__(self, max_calls, period):
+        self.calls = []
+        self.max_calls = max_calls
+        self.period = period
+        self.lock = threading.Lock()
+
+    def wait(self):
+        with self.lock:
+            now = time.time()
+            # Remove calls that are outside the current period
+            self.calls = [
+                call_time for call_time in self.calls if call_time > now - self.period
+            ]
+            if len(self.calls) >= self.max_calls:
+                # Need to wait until the oldest call is outside the period
+                next_available_time = self.calls[0] + self.period
+                sleep_time = next_available_time - now
+                if sleep_time > 0:
+                    logging.info(
+                        f"Rate limit exceeded. Sleeping for {sleep_time:.2f} seconds."
+                    )
+                    time.sleep(sleep_time)
+                now = time.time()
+                self.calls = [
+                    call_time
+                    for call_time in self.calls
+                    if call_time > now - self.period
+                ]
+            # Record the new call
+            self.calls.append(now)
+
+
+# Instantiate the rate limiter with 11 calls per 60 seconds
+rate_limiter = RateLimiter(11, 60)
 
 
 # Lade Fortschritt
@@ -190,6 +228,7 @@ def get_songtext_with_retry_piapi(task_id, max_attempts=10):
         # Stelle sicher, dass `song_infos` kein `None` ist
         if song_infos is None:
             logging.warning("Keine Antwort von get_song_info_piapi erhalten")
+            logging.warning(f"songtext task id: {task_id}")
             time.sleep(3)
             attempt += 1
             continue
@@ -272,21 +311,21 @@ def generate_and_store_music(entry):
         Stil ist {style}.
 
         {company_description}
-        """
-        small_prompt = f"""
-        Firmenmusik für "{entry["company_title"]}" 
-        aus Branche "{entry["industry"]}"
-        auf deutsch.
-        Firmenname am Anfang des 1. Vers nennen. 
-        Stil ist {style}.
-        """
+        # """
+        # small_prompt = f"""
+        # Firmenmusik für "{entry["company_title"]}"
+        # aus Branche "{entry["industry"]}"
+        # auf deutsch.
+        # Firmenname am Anfang des 1. Vers nennen.
+        # Stil ist {style}.
+        # """
         # Songtext generieren
-        max_prompt_length = 1000
-        prompt = (
-            prompt[:max_prompt_length] if len(prompt) > max_prompt_length else prompt
-        )
-        prompt = prompt.replace("massiv", "")
-        prompt = prompt.replace("Wände", "")
+        # max_prompt_length = 1200
+        # prompt = (
+        #     prompt[:max_prompt_length] if len(prompt) > max_prompt_length else prompt
+        # )
+        # prompt = prompt.replace("massiv", "")
+        # prompt = prompt.replace("Wände", "")
 
         max_attempts = 3
         attempt = 0
@@ -300,37 +339,53 @@ def generate_and_store_music(entry):
             # )
 
             # Generiere Songtext-Task-ID
-            songtext_task_id = generate_songtext_piapi(
-                small_prompt if status == "failed" else prompt
+            # songtext_task_id = generate_songtext_piapi(
+            #     small_prompt if status == "failed" else prompt
+            # )
+            logging.info(f"generate lyrics with claude...")
+            songtext = claude.generate_songtext(prompt)
+            song_title = f"Firmensong {entry["company_title"]}"
+            max_title_length = 80
+            song_title = (
+                song_title[:max_title_length]
+                if len(song_title) > max_title_length
+                else song_title
             )
 
-            if songtext_task_id:
-                logging.info("generating lyrics...")
-                time.sleep(3)
+            if songtext and song_title:
+                break
+                # logging.info("generating lyrics...")
+                # time.sleep(3)
 
                 # Versuche, den Songtext und den Titel abzurufen
-                songtext, song_title, status = get_songtext_with_retry_piapi(
-                    songtext_task_id
-                )
+                # songtext, song_title, status = get_songtext_with_retry_piapi(
+                #     songtext_task_id
+                # )
 
                 # Überprüfen, ob das Abrufen erfolgreich war
-                if not (songtext and song_title):
-                    logging.warning(
-                        f"Attempt: {attempt} Failed to retrieve lyrics and title, retrying the entire process..."
-                    )
+                # if not (songtext and song_title):
+                #     logging.warning(
+                #         f"Attempt: {attempt} Failed to retrieve lyrics and title, retrying the entire process..."
+                #     )
             else:
-                logging.error("Failed to generate songtext task ID.")
-                break
+                logging.error(
+                    f"error retrieving songtext for company ID {entry["company_id"]}"
+                )
+                save_progress(failed=True)
+                return
 
-        if not songtext and song_title:
-            logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
-            save_progress(failed=True)
-            return
+        # if not songtext and song_title:
+        #     # logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
+        #     logging.error(
+        #         f"error retrieving songtext for company ID {entry["company_id"]}"
+        #     )
+        #     save_progress(failed=True)
+        #     return
 
         songtext = "[Very Short Intro]\n" + songtext
 
         # Musikproduktion über Suno API
-        max_retries = 5
+        max_retries = 3
         attempt = 0
         song_ids, status = None, None
         task_id = None
@@ -342,7 +397,7 @@ def generate_and_store_music(entry):
             task_id = generate_music_piapi(songtext, song_title, style, negative_style)
 
             if task_id:
-                # Warte 30 Sekunden, bis das Streaming verfügbar ist
+                # Warte 25 Sekunden, bis das Streaming verfügbar ist
                 logging.info(f"Generating song attempt {attempt}...")
                 time.sleep(25)
 
@@ -416,7 +471,7 @@ def generate_and_store_music(entry):
 
         processing_time = time.time() - start_time
         logging.info(
-            f"<FINISHED>: song generation completed: {entry['company_title']}: {processing_time:.2f}"
+            f"<FINISHED>: song generation completed: {entry['company_title']} {entry['company_id']}: {processing_time:.2f}"
         )
         # Fortschritt nach Abschluss speichern
         save_progress(entry["company_id"], succeeded=True)
@@ -475,16 +530,17 @@ def generate_music_piapi(songtext, title, style, negative_style):
             "webhook_config": {"endpoint": "", "secret": ""},
         },
     }
-
-    try:
-        response = requests.post(endpoint, headers=headers, json=data)
-        response_data = response.json()
-
-        # Task ID extrahieren
-        return response_data["data"]["task_id"]
-    except Exception as e:
-        logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
-        return []
+    with song_semaphore:
+        try:
+            rate_limiter.wait()
+            response = requests.post(endpoint, headers=headers, json=data)
+            response_data = response.json()
+            time.sleep(song_waittime)
+            # Task ID extrahieren
+            return response_data["data"]["task_id"]
+        except Exception as e:
+            logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
+            return []
 
 
 def generate_songtext_piapi(prompt):
@@ -503,11 +559,12 @@ def generate_songtext_piapi(prompt):
         },
     }
 
-    with songtext_semaphore:
+    with song_semaphore:
         try:
+            rate_limiter.wait()
             response = requests.post(endpoint, headers=headers, json=data)
             response_data = response.json()
-            time.sleep(songtext_waittime)
+            time.sleep(song_waittime)
             task_id = response_data.get("data", {}).get("task_id", None)
             if task_id:
                 return task_id
@@ -522,7 +579,11 @@ def generate_songtext_piapi(prompt):
 
 
 def worker(entry):
-    if entry.get("piapi_task_id"):
+    if (
+        entry.get("piapi_task_id")
+        and entry.get("song1_id")
+        and entry["song1_id"] != "missing"
+    ):
         logging.info("company already has a song. skipping")
         return
 

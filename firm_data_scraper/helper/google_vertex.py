@@ -33,7 +33,7 @@ def init_vertex_ai_for_region(region):
 
 
 # System-Prompt definieren
-system_prompt = """Du erhältst von mir Firmeninfos und generierst daraus einen Text nach folgendem Muster:
+system_prompt_summary = """Du erhältst von mir Firmeninfos und generierst daraus einen Text nach folgendem Muster:
 
 Schreibe eine Kurzbeschreibung über das Unternehmen, die relevant ist, um für das Unternehmen eine Firmenmusik zu erstellen. 
 Die Beschreibung sollte enthalten:
@@ -47,6 +47,21 @@ Die Länge soll zwischen 1500 und 2000 Zeichen betragen.
 
 -> Falls die Beschreibung nicht zu der Firma "{company_title}" aus der Branche "{company_industry}" passt, antworte ebenfalls: <n/a>
 
+"""
+
+system_prompt_songtext = """
+Erstelle einen deutschen Songtext für die Firmeninfos, 
+die du von mir bekommst. Der Text soll in einem inspirierenden, 
+optimistischen Ton verfasst sein und den Unternehmensnamen im ersten Vers erwähnen. 
+Nimm den Teil aus dem Unternehmensnamen, der für den Song am wichtigsten ist.
+Halte dich bitte an das folgende Format und die Struktur:
+
+[Verse] 
+[Verse 2]
+[Chorus]
+[Verse 3]
+[Bridge] 
+[Chorus]
 """
 
 # Sicherheits- und Generierungsparameter einmal definieren
@@ -82,7 +97,7 @@ def generate_summary(text, company_title, company_industry):
     init_vertex_ai_for_region(region)
 
     # Modell mit dem System-Prompt laden
-    formated_prompt = system_prompt.format(
+    formated_prompt = system_prompt_summary.format(
         company_title=company_title,
         company_industry=company_industry,
     )
@@ -94,6 +109,31 @@ def generate_summary(text, company_title, company_industry):
     # Generiere die Antwort auf der Grundlage des Textes
     response = model.generate_content(
         [text],
+        generation_config=generation_config,
+        safety_settings=safety_settings,
+        stream=False,
+    )
+
+    # Ausgabe der generierten Antwort
+    summary = (
+        response.text
+    )  # Da `response` kein iterable ist, greifen wir direkt auf `.text` zu
+    return summary
+
+
+# Zusammenfassungsfunktion
+def generate_songtext(prompt):
+    region = random.choice(REGIONS)
+    init_vertex_ai_for_region(region)
+
+    model = GenerativeModel(
+        "gemini-1.5-pro-002",
+        system_instruction=[system_prompt_songtext],
+    )
+
+    # Generiere die Antwort auf der Grundlage des Textes
+    response = model.generate_content(
+        [prompt],
         generation_config=generation_config,
         safety_settings=safety_settings,
         stream=False,
