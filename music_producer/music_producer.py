@@ -346,7 +346,7 @@ def generate_and_store_music(entry):
             # )
             with claude_limit_lock:
                 if not claude_daily_limit_reached:
-                    logging.info("Generate lyrics with Claude...")
+                    logging.info(f"Generate lyrics with Claude attempt {attempt}...")
 
                     # Verwende die Claude-API
                     songtext, status_code = claude.generate_songtext(prompt)
@@ -362,7 +362,7 @@ def generate_and_store_music(entry):
 
             # Wenn das Claude-Limit erreicht ist, oder wir bereits wissen, dass es erreicht wurde
             if claude_daily_limit_reached:
-                logging.info("Generating songtext with Piapi LLM...")
+                logging.info(f"Generating songtext with Piapi LLM attempt {attempt}...")
                 songtext = generate_songtext_piapi_llm(prompt)
 
             # songtext = generate_songtext_piapi(prompt)
@@ -391,19 +391,17 @@ def generate_and_store_music(entry):
                 #     )
             else:
                 logging.error(
-                    f"error retrieving songtext for company ID {entry['company_id']}. skipping"
+                    f"error retrieving songtext for company ID {entry['company_id']}. retrying"
                 )
                 logging.error(f"songtext: {songtext}, songtitle: {song_title}")
-                save_progress(failed=True)
-                return
 
-        # if not songtext and song_title:
-        #     # logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
-        #     logging.error(
-        #         f"error retrieving songtext for company ID {entry["company_id"]}"
-        #     )
-        #     save_progress(failed=True)
-        #     return
+        if not songtext and song_title:
+            # logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
+            logging.error(
+                f"error retrieving songtext for company ID {entry["company_id"]}"
+            )
+            save_progress(failed=True)
+            return
 
         songtext = "[Very Short Intro]\n" + songtext
 
