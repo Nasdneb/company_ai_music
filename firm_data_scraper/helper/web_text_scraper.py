@@ -273,7 +273,9 @@ def main():
     refill_process.start()
 
     # Fetch items from DynamoDB (Mocking this with db_helper function)
-    items = db_helper.fetch_items_concurrently(limit=80000)
+    # items = db_helper.fetch_items_concurrently(limit=80000)
+    ids = ["sjflsdjfklds8979sdf7798sdf798ds7f"]
+    items = db_helper.get_items_by_company_ids(ids)
     total_items = len(items)
     print(f"Fetched {total_items} items from DynamoDB.")
 

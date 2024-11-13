@@ -9,6 +9,7 @@ api_secret = "REMOVED_MAILJET_API_SECRET"
 
 beatwizard_id = "ede2daa1f2ac345435fe0f565c95af754"
 ben_id = "Jflsdlfjsd89u98sdfdsf980334lkjljf34j"
+gus_id = "sjflsdjfklds8979sdf7798sdf798ds7f"
 
 dynamodb = boto3.resource("dynamodb", region_name="eu-north-1")
 mailjet = Client(auth=(api_key, api_secret), version="v3.1")
@@ -28,6 +29,7 @@ def get_variables_from_dynamodb(company_id):
                 "company_id": company_id,
                 "company_title": urllib.parse.quote(item.get("company_title", "")),
                 "industry": urllib.parse.quote(item.get("industry", "")),
+                "email": item.get("email", ""),
             },
         )
     else:
@@ -40,7 +42,7 @@ def send_offer_email(to_email, variables):
             {
                 "From": {"Email": from_email, "Name": from_name},
                 "To": [{"Email": to_email}],
-                "TemplateID": 6380932,
+                "TemplateID": 6463037,
                 "TemplateLanguage": True,
                 "Variables": variables,
             }
@@ -51,10 +53,11 @@ def send_offer_email(to_email, variables):
 
 
 # Beispielaufruf
-company_id = beatwizard_id
-email, variables = get_variables_from_dynamodb(company_id)
-print(f"variables: {variables}")
-print(f"email: {email}")
-status, response = send_offer_email(email, variables)
-print(f"Status: {status}")
-print(response)
+ids = [beatwizard_id]
+for id in ids:
+    email, variables = get_variables_from_dynamodb(id)
+    print(f"variables: {variables}")
+    print(f"email: {email}")
+    status, response = send_offer_email(email, variables)
+    print(f"Status: {status}")
+    print(response)

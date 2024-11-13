@@ -2,6 +2,8 @@ import anthropic
 from dotenv import load_dotenv
 import os
 
+import requests
+
 # .env-Datei laden
 load_dotenv("./.env.llm")
 claude_api_key = os.getenv("ANTHROPIC_API_KEY", "")
@@ -32,12 +34,19 @@ gib nur den songtext aus
 
 
 def generate_songtext(prompt):
-    message = client.messages.create(
-        model="claude-3-haiku-20240307",
-        max_tokens=1000,
-        temperature=0.2,
-        system=system_prompt,
-        messages=[
+    url = "https://api.anthropic.com/v1/messages"  # Ersetze mit der richtigen API-URL
+    headers = {
+        "x-api-key": claude_api_key,  # Ersetze "YOUR_API_KEY" mit deinem tatsächlichen API-Schlüssel
+        "anthropic-version": "2023-06-01",
+        "Content-Type": "application/json",
+    }
+
+    data = {
+        "model": "claude-3-haiku-20240307",
+        "max_tokens": 1000,
+        "temperature": 0.2,
+        "system": system_prompt,
+        "messages": [
             {
                 "role": "user",
                 "content": [
@@ -48,5 +57,20 @@ def generate_songtext(prompt):
                 ],
             }
         ],
-    )
-    return message.content[0].text
+    }
+
+    # Sende die Anfrage an die API
+    response = requests.post(url, headers=headers, json=data)
+
+    # Überprüfen, ob die Anfrage erfolgreich war
+    if response.status_code == 200:
+        response_json = response.json()
+
+        # Extrahiere den Textinhalt
+        text_content = response_json["content"][0]["text"]
+
+        # Rückgabe des Textinhalts und der verbleibenden Tokens
+        return text_content, 200
+    else:
+        print(f"Fehler: {response.status_code}")
+        return None, response.status_code
