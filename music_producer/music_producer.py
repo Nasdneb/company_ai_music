@@ -345,25 +345,25 @@ def generate_and_store_music(entry):
             # songtext_task_id = generate_songtext_piapi(
             #     small_prompt if status == "failed" else prompt
             # )
-            with claude_limit_lock:
-                if not claude_daily_limit_reached:
-                    logging.info(f"Generate lyrics with Claude attempt {attempt}...")
+            if not claude_daily_limit_reached:
+                logging.info(f"Generate lyrics with Claude attempt {attempt}...")
 
-                    # Verwende die Claude-API
-                    songtext, status_code = claude.generate_songtext(prompt)
+                # Verwende die Claude-API
+                songtext, status_code = claude.generate_songtext(prompt)
 
-                    # Prüfe auf Rate-Limit und aktualisiere die globale Variable
-                    if status_code == 429:
-                        logging.warning("Reached rate limit of Claude.")
+                # Prüfe auf Rate-Limit und aktualisiere die globale Variable
+                if status_code == 429:
+                    logging.warning("Reached rate limit of Claude.")
+                    with claude_limit_lock:
                         claude_daily_limit_reached = (
                             True  # Setze das Limit auf erreicht
                         )
-                    elif status_code == 529:
-                        logging.warning("claude overloaded. retrying...")
-                        logging.warning(f"sleeping for {wait_time}s...")
-                        time.sleep(wait_time)
-                        wait_time *= 2
-                        continue
+                elif status_code == 529:
+                    logging.warning("claude overloaded. retrying...")
+                    logging.warning(f"sleeping for {wait_time}s...")
+                    time.sleep(wait_time)
+                    wait_time *= 2
+                    continue
 
             # Wenn das Claude-Limit erreicht ist, oder wir bereits wissen, dass es erreicht wurde
             if claude_daily_limit_reached:
