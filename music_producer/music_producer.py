@@ -357,6 +357,8 @@ def generate_and_store_music(entry):
                         claude_daily_limit_reached = (
                             True  # Setze das Limit auf erreicht
                         )
+                    elif status_code != 200:
+                        logging.error(f"Error using claude: {status_code}")
 
             # Wenn das Claude-Limit erreicht ist, oder wir bereits wissen, dass es erreicht wurde
             if claude_daily_limit_reached:
@@ -389,8 +391,9 @@ def generate_and_store_music(entry):
                 #     )
             else:
                 logging.error(
-                    f"error retrieving songtext for company ID {entry['company_id']}"
+                    f"error retrieving songtext for company ID {entry['company_id']}. skipping"
                 )
+                logging.error(f"songtext: {songtext}, songtitle: {song_title}")
                 save_progress(failed=True)
                 return
 

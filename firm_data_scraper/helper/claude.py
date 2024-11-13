@@ -1,6 +1,7 @@
 import anthropic
 from dotenv import load_dotenv
 import os
+import logging
 
 import requests
 
@@ -72,5 +73,5 @@ def generate_songtext(prompt):
         # Rückgabe des Textinhalts und der verbleibenden Tokens
         return text_content, 200
     else:
-        print(f"Fehler: {response.status_code}")
+        logging.error(f"claude.py: Fehler: {response.status_code}")
         return None, response.status_code
