@@ -306,7 +306,7 @@ def generate_and_store_music(entry):
         style = "Charts, Pop-Rock, Eingängig, Optimistisch"
         negative_style = "hard rock, metal"
         prompt = f"""
-        Firmenmusik für "{entry["company_title"]}" 
+        Firmenmusik für "{entry['company_title']}" 
         aus Branche "{entry["industry"]}"
         auf deutsch.
         Firmenname am Anfang des 1. Vers nennen. 
@@ -405,7 +405,7 @@ def generate_and_store_music(entry):
         if not songtext and song_title:
             # logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
             logging.error(
-                f"error retrieving songtext for company ID {entry["company_id"]} after max attempts"
+                f"error retrieving songtext for company ID {entry['company_id']} after max attempts"
             )
             save_progress(failed=True)
             return
