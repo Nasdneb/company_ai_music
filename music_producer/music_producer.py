@@ -90,7 +90,7 @@ class RateLimiter:
             self.calls.append(now)
 
 
-# Instantiate the rate limiter with 11 calls per 60 seconds
+# Instantiate the rate limiter with 27 calls per 60 seconds
 rate_limiter = RateLimiter(27, 60)
 
 
@@ -330,6 +330,7 @@ def generate_and_store_music(entry):
         # prompt = prompt.replace("Wände", "")
 
         max_attempts = 3
+        wait_time = 2
         attempt = 0
         songtext, song_title = None, None
         status = ""
@@ -357,8 +358,12 @@ def generate_and_store_music(entry):
                         claude_daily_limit_reached = (
                             True  # Setze das Limit auf erreicht
                         )
-                    elif status_code != 200:
-                        logging.error(f"Error using claude: {status_code}")
+                    elif status_code == 529:
+                        logging.warning("claude overloaded. retrying...")
+                        logging.warning(f"sleeping for {wait_time}s...")
+                        time.sleep(wait_time)
+                        wait_time *= 2
+                        continue
 
             # Wenn das Claude-Limit erreicht ist, oder wir bereits wissen, dass es erreicht wurde
             if claude_daily_limit_reached:
@@ -390,15 +395,17 @@ def generate_and_store_music(entry):
                 #         f"Attempt: {attempt} Failed to retrieve lyrics and title, retrying the entire process..."
                 #     )
             else:
-                logging.error(
+                logging.warning(
                     f"error retrieving songtext for company ID {entry['company_id']}. retrying"
                 )
-                logging.error(f"songtext: {songtext}, songtitle: {song_title}")
+                logging.warning(f"sleeping for {wait_time}s...")
+                time.sleep(wait_time)
+                wait_time *= 2
 
         if not songtext and song_title:
             # logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
             logging.error(
-                f"error retrieving songtext for company ID {entry["company_id"]}"
+                f"error retrieving songtext for company ID {entry["company_id"]} after max attempts"
             )
             save_progress(failed=True)
             return
@@ -549,17 +556,17 @@ def generate_music_piapi(songtext, title, style, negative_style):
             "webhook_config": {"endpoint": "", "secret": ""},
         },
     }
-    with song_semaphore:
-        try:
-            rate_limiter.wait()
-            response = requests.post(endpoint, headers=headers, json=data)
-            response_data = response.json()
-            time.sleep(song_waittime)
-            # Task ID extrahieren
-            return response_data["data"]["task_id"]
-        except Exception as e:
-            logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
-            return []
+    # with song_semaphore:
+    try:
+        rate_limiter.wait()
+        response = requests.post(endpoint, headers=headers, json=data)
+        response_data = response.json()
+        # time.sleep(song_waittime)
+        # Task ID extrahieren
+        return response_data["data"]["task_id"]
+    except Exception as e:
+        logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
+        return []
 
 
 def generate_songtext_piapi(prompt):
