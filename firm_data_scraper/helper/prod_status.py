@@ -10,6 +10,46 @@ TARGET_ITEMS = 80000  # Zielanzahl der Items
 CHECK_INTERVAL = 60 * 5  # Intervall in Sekunden (2 Minute)
 
 
+def fetch_status():
+    items = db_helper.fetch_all_items(limit=80000)
+
+    count_with_song1_id = sum(
+        1
+        for item in items
+        if item.get("song1_id")
+        and item["song1_id"] != "missing"
+        and item.get("song_excerpt_url")
+        and item["song_excerpt_url"] != "missing"
+        and item.get("piapi_task_id")
+    )
+
+    count_with_missing_excerpt = sum(
+        1
+        for item in items
+        if item.get("song1_id")
+        and item["song1_id"] != "missing"
+        and item["song_excerpt_url"] == "missing"
+        and item.get("piapi_task_id")
+    )
+
+    count_with_missing_ids = sum(
+        1
+        for item in items
+        if item.get("song1_id") == "missing" and item.get("piapi_task_id")
+    )
+
+    count_unprocessed = sum(
+        1
+        for item in items
+        if not item.get("song1_id") and not item.get("piapi_task_id")
+    )
+
+    logging.info(f"Items mit 'song1_id' und excerpt: {count_with_song1_id}")
+    logging.info(f"Items mit missing excerpt: {count_with_missing_excerpt}")
+    logging.info(f"Items mit missing ids: {count_with_missing_ids}")
+    logging.info(f"unprocessed Items: {count_unprocessed}")
+
+
 def fetch_and_check_items():
     # Holen aller Items in Intervallen und Berechnen des Fortschritts
     previous_count = 0

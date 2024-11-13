@@ -53,6 +53,9 @@ piapi_key = os.getenv("PIAPI_KEY", "")
 max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende Einträge
 song_semaphore = threading.Semaphore(int(os.getenv("SONG_SEMAPHORE", 1)))
 
+claude_daily_limit_reached = False
+claude_limit_lock = threading.Lock()
+
 
 class RateLimiter:
     def __init__(self, max_calls, period):
@@ -88,7 +91,7 @@ class RateLimiter:
 
 
 # Instantiate the rate limiter with 11 calls per 60 seconds
-rate_limiter = RateLimiter(11, 60)
+rate_limiter = RateLimiter(27, 60)
 
 
 # Lade Fortschritt
@@ -144,7 +147,7 @@ def get_song_info_piapi(task_id):
         return None
 
 
-def get_song_ids_with_retry_piapi(task_id, max_attempts=10):
+def get_song_ids_with_retry_piapi(task_id, max_attempts=30):
     attempt = 0
 
     while attempt < max_attempts:
@@ -186,7 +189,7 @@ def get_song_ids_with_retry_piapi(task_id, max_attempts=10):
     return None, "max_attempts_exceeded"
 
 
-def get_song_url_with_retry_piapi(task_id, max_attempts=10):
+def get_song_url_with_retry_piapi(task_id, max_attempts=20):
     attempt = 0
     song_urls = None
 
@@ -292,6 +295,7 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
 
 # Musik generieren und in DynamoDB speichern
 def generate_and_store_music(entry):
+    global claude_daily_limit_reached
     logging.info(f"starting generation for {entry['company_title']}")
     start_time = time.time()
     company_description = entry.get("company_description", "")
@@ -340,8 +344,26 @@ def generate_and_store_music(entry):
             # songtext_task_id = generate_songtext_piapi(
             #     small_prompt if status == "failed" else prompt
             # )
-            logging.info(f"generate lyrics with claude...")
-            songtext = claude.generate_songtext(prompt)
+            with claude_limit_lock:
+                if not claude_daily_limit_reached:
+                    logging.info("Generate lyrics with Claude...")
+
+                    # Verwende die Claude-API
+                    songtext, status_code = claude.generate_songtext(prompt)
+
+                    # Prüfe auf Rate-Limit und aktualisiere die globale Variable
+                    if status_code == 429:
+                        logging.warning("Reached rate limit of Claude.")
+                        claude_daily_limit_reached = (
+                            True  # Setze das Limit auf erreicht
+                        )
+
+            # Wenn das Claude-Limit erreicht ist, oder wir bereits wissen, dass es erreicht wurde
+            if claude_daily_limit_reached:
+                logging.info("Generating songtext with Piapi LLM...")
+                songtext = generate_songtext_piapi_llm(prompt)
+
+            # songtext = generate_songtext_piapi(prompt)
             song_title = f"Firmensong {entry['company_title']}"
             max_title_length = 80
             song_title = (
@@ -410,9 +432,7 @@ def generate_and_store_music(entry):
                         "Song generation failed, retrying entire process..."
                     )
                 elif status == "max_attempts_exceeded":
-                    logging.warning(
-                        "Maximum attempts to retrieve song IDs exceeded. retrying"
-                    )
+                    break
             else:
                 logging.error("Failed to generate music task ID, retrying...")
 
@@ -431,8 +451,8 @@ def generate_and_store_music(entry):
                     "missing",
                     task_id,
                 )
-                save_progress(failed=True)
-                return
+            save_progress(failed=True)
+            return
 
         song_url = get_song_url_with_retry_piapi(task_id)
         excerpt_key = f"{song_ids[0]}_excerpt.mp3"
@@ -576,6 +596,53 @@ def generate_songtext_piapi(prompt):
             return []
 
 
+def generate_songtext_piapi_llm(prompt):
+    sys_prompt = """
+Erstelle einen deutschen Songtext für die Firmeninfos, die du von mir bekommst. 
+Der Text soll in einem inspirierenden, optimistischen Ton verfasst sein, sich reimen und den Unternehmensnamen im ersten Vers erwähnen. 
+Kurze Sätze (max. 5 Wörter)!
+Verwende einfache Wörter!
+Vermeide lange Wörter (max. 3 Silben)
+Nimm den Teil aus dem Unternehmensnamen, der für den Song am wichtigsten ist. 
+Halte dich bitte an das folgende Format und die Struktur:
+
+[Verse] \n
+[Verse 2]\n
+[Chorus]\n
+[Verse 3]\n
+[Bridge] \n
+[Chorus]\n\n
+
+gib nur den songtext aus
+"""
+    endpoint = "https://api.piapi.ai/v1/chat/completions"
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {piapi_key}",
+    }
+    data = {
+        "model": "claude-3-5-haiku-20241022",
+        "messages": [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": prompt},
+        ],
+    }
+    try:
+        response = requests.post(endpoint, headers=headers, json=data)
+        response_data = response.json()
+        if response_data.get("choices") and len(response_data["choices"]) > 0:
+            message = response_data["choices"][0].get("message")
+            if message:
+                return message.get("content")
+
+        logging.warning(f"Couldn't receive songtext")
+        return None
+
+    except Exception as e:
+        logging.error(f"<generate_songtext_piapi> Es ist ein Fehler aufgetreten: {e}")
+        return []
+
+
 def worker(entry):
     if (
         entry.get("piapi_task_id")
@@ -620,6 +687,8 @@ def main():
     companies = db_helper.fetch_all_items(
         limit=max_entries, start_company_id=last_company_id
     )
+    # ids = ["sjflsdjfklds8979sdf7798sdf798ds7f", "Jflsdlfjsd89u98sdfdsf980334lkjljf34j"]
+    # companies = db_helper.get_items_by_company_ids(ids)
 
     with tqdm(total=len(companies), desc="Processing Companies") as pbar:
         # ThreadPoolExecutor verwenden
