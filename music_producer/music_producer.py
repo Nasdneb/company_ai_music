@@ -1,8 +1,9 @@
+import signal
 import boto3
 import requests
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED
 import threading
 import multiprocessing
 from urllib.parse import quote
@@ -294,7 +295,7 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
 
 
 # Musik generieren und in DynamoDB speichern
-def generate_and_store_music(entry):
+def generate_and_store_music(entry, stop_event):
     global claude_daily_limit_reached
     logging.info(f"starting generation for {entry['company_title']}")
     start_time = time.time()
@@ -358,6 +359,7 @@ def generate_and_store_music(entry):
                         claude_daily_limit_reached = (
                             True  # Setze das Limit auf erreicht
                         )
+
                 elif status_code == 529:
                     logging.warning("claude overloaded. retrying...")
                     logging.warning(f"sleeping for {wait_time}s...")
@@ -408,6 +410,9 @@ def generate_and_store_music(entry):
                 f"error retrieving songtext for company ID {entry['company_id']} after max attempts"
             )
             save_progress(failed=True)
+            # if claude and piapi llm not works, stop the whole process
+            if claude_daily_limit_reached:
+                stop_event.set()
             return
 
         songtext = "[Very Short Intro]\n" + songtext
@@ -651,21 +656,146 @@ gib nur den songtext aus
         return []
 
 
-def worker(entry):
-    if (
-        entry.get("piapi_task_id")
-        and entry.get("song1_id")
-        and entry["song1_id"] != "missing"
-    ):
-        # logging.info("company already has a song. skipping")
-        return
+class JobManager:
+    def __init__(self, companies, num_workers):
+        self.companies = companies
+        self.num_workers = num_workers
+        self.stop_event = threading.Event()
+        self.job_queue = Queue()
+        self.completed_jobs = 0
+        self.shutdown_flag = False
 
-    # Verarbeite das Item
-    generate_and_store_music(entry)  # Hauptverarbeitungsfunktion
+        # Fülle initial die Job-Queue
+        for company in companies:
+            self.job_queue.put(company)
+
+        # Signal Handler registrieren
+        self.setup_signal_handlers()
+
+    def setup_signal_handlers(self):
+        """Registriert Signal-Handler für graceful shutdown"""
+
+        def signal_handler(signum, frame):
+            signame = signal.Signals(signum).name
+            logging.warning(
+                f"\nSignal {signame} empfangen. Starte graceful shutdown..."
+            )
+            self.stop_event.set()
+            self.shutdown_flag = True
+
+        # SIGTERM (kill) und SIGINT (Ctrl+C) behandeln
+        signal.signal(signal.SIGTERM, signal_handler)
+        signal.signal(signal.SIGINT, signal_handler)
+
+        # Unter Unix-Systemen auch SIGUSR1 für custom signals
+        if hasattr(signal, "SIGUSR1"):
+            signal.signal(signal.SIGUSR1, signal_handler)
+
+    def shutdown(self, executor, active_jobs):
+        """Führt einen sauberen Shutdown durch"""
+        logging.info("\nFühre Shutdown aus...")
+
+        # Warte auf aktive Jobs mit Timeout
+        try:
+            futures = [future for future, _ in active_jobs]
+            if futures:
+                logging.info(
+                    f"Warte auf {len(futures)} aktive Jobs (max. 150 Sekunden)..."
+                )
+                done, not_done = wait(futures, timeout=150.0)
+
+                if not_done:
+                    logging.info(
+                        f"{len(not_done)} Jobs konnten nicht rechtzeitig beendet werden."
+                    )
+                    for future in not_done:
+                        future.cancel()
+
+        except Exception as e:
+            logging.error(f"Fehler beim Shutdown: {e}")
+        finally:
+            # Beende den Executor
+            executor.shutdown(wait=False)
+            logging.info("Shutdown abgeschlossen.")
+
+    def worker(self, company):
+        try:
+            if self.stop_event.is_set():
+                logging.info(f"Überspringe {company} - Stop-Event ist gesetzt")
+                return
+
+            if not (
+                company.get("piapi_task_id")
+                and company.get("song1_id")
+                and company["song1_id"] != "missing"
+            ):
+                # logging.info("company already has a song. skipping")
+                generate_and_store_music(company, self.stop_event)
+
+            self.completed_jobs += 1
+
+        except Exception as e:
+            logging.error(f"Fehler bei {company}: {e}")
+
+    def process_jobs(self):
+        active_jobs = []
+
+        try:
+            with ThreadPoolExecutor(max_workers=self.num_workers) as executor:
+                with tqdm(total=self.job_queue.qsize()) as pbar:
+                    while not self.shutdown_flag and not (
+                        self.job_queue.empty() and len(active_jobs) == 0
+                    ):
+                        # Starte neue Jobs
+                        while (
+                            not self.job_queue.empty()
+                            and len(active_jobs) < self.num_workers
+                            and not self.stop_event.is_set()
+                        ):
+                            company = self.job_queue.get()
+                            future = executor.submit(self.worker, company)
+                            active_jobs.append((future, company))
+
+                        # Überprüfe abgeschlossene Jobs mit Timeout
+                        still_active = []
+                        for future, company in active_jobs:
+                            if future.done():
+                                try:
+                                    # Hole das Ergebnis - wird Exceptions werfen wenn der Job fehlgeschlagen ist
+                                    future.result()
+                                    pbar.update(1)
+                                except Exception as e:
+                                    logging.warning(
+                                        f"Job für {company} ist fehlgeschlagen: {str(e)}"
+                                    )
+                            else:
+                                still_active.append((future, company))
+
+                        active_jobs = still_active
+
+                    if self.shutdown_flag:
+                        self.shutdown(executor, active_jobs)
+
+        except KeyboardInterrupt:
+            logging.info("\nKeyboardInterrupt empfangen...")
+            self.stop_event.set()
+            self.shutdown_flag = True
+            self.shutdown(executor, active_jobs)
+
+        finally:
+            logging.info(
+                f"\nVerarbeitet: {self.completed_jobs} von {len(self.companies)} Jobs"
+            )
+            if self.stop_event.is_set():
+                remaining = len(self.companies) - self.completed_jobs
+                logging.info(f"Übersprungen: {remaining} Jobs aufgrund des Stop-Events")
 
 
 # Hauptprozess
 def main():
+    # prompt = "Firmensong für 'Tillmar Logistik' Logistik vom echten Wikinger!"
+    # generate_songtext_piapi_llm(prompt)
+    # return
     last_company_id = progress.get("last_company_id")
     batch_size = num_workers  # Begrenze die Anzahl der Einträge im Debug-Modus
     processed_entries = 0  # Zähler für die verarbeiteten Einträge
@@ -698,14 +828,16 @@ def main():
     # ids = ["sjflsdjfklds8979sdf7798sdf798ds7f", "Jflsdlfjsd89u98sdfdsf980334lkjljf34j"]
     # companies = db_helper.get_items_by_company_ids(ids)
 
-    with tqdm(total=len(companies), desc="Processing Companies") as pbar:
-        # ThreadPoolExecutor verwenden
-        with ThreadPoolExecutor(max_workers=num_workers) as executor:
-            # Jeder abgeschlossene Job aktualisiert den Fortschrittsbalken
-            futures = [executor.submit(worker, company) for company in companies]
-            for future in futures:
-                future.result()  # Auf Abschluss des Jobs warten
-                pbar.update(1)  # Fortschrittsbalken aktualisieren
+    manager = JobManager(companies, num_workers=num_workers)
+    manager.process_jobs()
+    # with tqdm(total=len(companies), desc="Processing Companies") as pbar:
+    #     # ThreadPoolExecutor verwenden
+    #     with ThreadPoolExecutor(max_workers=num_workers) as executor:
+    #         # Jeder abgeschlossene Job aktualisiert den Fortschrittsbalken
+    #         futures = [executor.submit(worker, company) for company in companies]
+    #         for future in futures:
+    #             future.result()  # Auf Abschluss des Jobs warten
+    #             pbar.update(1)  # Fortschrittsbalken aktualisieren
 
 
 if __name__ == "__main__":

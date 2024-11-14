@@ -1,4 +1,5 @@
 import multiprocessing
+from anthropic import AnthropicVertex
 import vertexai
 from vertexai.generative_models import GenerativeModel, SafetySetting
 import os
@@ -122,25 +123,40 @@ def generate_summary(text, company_title, company_industry):
 
 
 # Zusammenfassungsfunktion
-def generate_songtext(prompt):
+def generate_songtext_claude(prompt):
+    system_prompt = """
+Erstelle einen deutschen Songtext für die Firmeninfos, die du von mir bekommst. 
+Der Text soll in einem inspirierenden, optimistischen Ton verfasst sein, sich reimen und den Unternehmensnamen im ersten Vers erwähnen. 
+Kurze Sätze (max. 5 Wörter)!
+Verwende einfache Wörter!
+Vermeide lange Wörter (max. 3 Silben)
+Nimm den Teil aus dem Unternehmensnamen, der für den Song am wichtigsten ist. 
+Halte dich bitte an das folgende Format und die Struktur:
+
+[Verse] \n
+[Verse 2]\n
+[Chorus]\n
+[Verse 3]\n
+[Bridge] \n
+[Chorus]\n\n
+
+gib nur den songtext aus
+"""
     region = random.choice(REGIONS)
-    init_vertex_ai_for_region(region)
+    client = AnthropicVertex(region=region, project_id="resounding-key-440715-b6")
 
-    model = GenerativeModel(
-        "gemini-1.5-pro-002",
-        system_instruction=[system_prompt_songtext],
+    message = client.messages.create(
+        max_tokens=1024,
+        messages=[
+            {
+                "role": "system",
+                "content": system_prompt,
+            },
+            {
+                "role": "user",
+                "content": prompt,
+            },
+        ],
+        model="claude-3-haiku@20240307",
     )
-
-    # Generiere die Antwort auf der Grundlage des Textes
-    response = model.generate_content(
-        [prompt],
-        generation_config=generation_config,
-        safety_settings=safety_settings,
-        stream=False,
-    )
-
-    # Ausgabe der generierten Antwort
-    summary = (
-        response.text
-    )  # Da `response` kein iterable ist, greifen wir direkt auf `.text` zu
-    return summary
+    return message
