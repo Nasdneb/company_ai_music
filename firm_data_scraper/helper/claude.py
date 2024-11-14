@@ -30,7 +30,7 @@ Halte dich bitte an das folgende Format und die Struktur:
 [Bridge] \n
 [Chorus]\n\n
 
-gib nur den songtext aus
+gib nur den songtext aus ab [Verse 1], nichts anderes
 """
 
 
@@ -44,7 +44,7 @@ def generate_songtext(prompt):
 
     data = {
         "model": "claude-3-haiku-20240307",
-        "max_tokens": 1000,
+        "max_tokens": 400,
         "temperature": 0.2,
         "system": system_prompt,
         "messages": [
@@ -68,10 +68,12 @@ def generate_songtext(prompt):
         response_json = response.json()
 
         # Extrahiere den Textinhalt
-        text_content = response_json["content"][0]["text"]
-
+        songtext = response_json["content"][0]["text"]
+        start_index = songtext.lower().find("[verse1]")
+        if start_index != -1:
+            songtext = songtext[start_index:]
         # Rückgabe des Textinhalts und der verbleibenden Tokens
-        return text_content, 200
+        return songtext, 200
     else:
-        logging.error(f"claude.py: Fehler: {response.status_code}")
+        logging.warning(f"claude.py: Fehler: {response.status_code}")
         return None, response.status_code

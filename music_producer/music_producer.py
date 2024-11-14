@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from queue import Queue
 from firm_data_scraper.helper import db_helper, google_vertex, claude
 from multiprocessing import Semaphore, current_process, Lock
+from ratelimiter import RateLimiter
 
 # Logging mit PID initialisieren
 logging.basicConfig(
@@ -56,6 +57,8 @@ song_semaphore = threading.Semaphore(int(os.getenv("SONG_SEMAPHORE", 1)))
 
 claude_daily_limit_reached = False
 claude_limit_lock = threading.Lock()
+
+lyrics_rate_limiter = RateLimiter(max_calls=50, period=60)
 
 
 class RateLimiter:
@@ -314,7 +317,7 @@ def generate_and_store_music(entry, stop_event):
         Stil ist {style}.
 
         {company_description}
-        # """
+        """
         # small_prompt = f"""
         # Firmenmusik für "{entry["company_title"]}"
         # aus Branche "{entry["industry"]}"
@@ -350,22 +353,23 @@ def generate_and_store_music(entry, stop_event):
                 logging.info(f"Generate lyrics with Claude attempt {attempt}...")
 
                 # Verwende die Claude-API
-                songtext, status_code = claude.generate_songtext(prompt)
+                with lyrics_rate_limiter:
+                    songtext, status_code = claude.generate_songtext(prompt)
 
-                # Prüfe auf Rate-Limit und aktualisiere die globale Variable
-                if status_code == 429:
-                    logging.warning("Reached rate limit of Claude.")
-                    with claude_limit_lock:
-                        claude_daily_limit_reached = (
-                            True  # Setze das Limit auf erreicht
-                        )
+                    # Prüfe auf Rate-Limit und aktualisiere die globale Variable
+                    if status_code == 429:
+                        logging.warning("Reached rate limit of Claude.")
+                        with claude_limit_lock:
+                            claude_daily_limit_reached = (
+                                True  # Setze das Limit auf erreicht
+                            )
 
-                elif status_code == 529:
-                    logging.warning("claude overloaded. retrying...")
-                    logging.warning(f"sleeping for {wait_time}s...")
-                    time.sleep(wait_time)
-                    wait_time *= 2
-                    continue
+                    elif status_code == 529:
+                        logging.warning("claude overloaded. retrying...")
+                        logging.warning(f"sleeping for {wait_time}s...")
+                        time.sleep(wait_time)
+                        wait_time *= 2
+                        continue
 
             # Wenn das Claude-Limit erreicht ist, oder wir bereits wissen, dass es erreicht wurde
             if claude_daily_limit_reached:
@@ -425,7 +429,8 @@ def generate_and_store_music(entry, stop_event):
 
         while attempt < max_retries:
             attempt += 1
-
+            if len(songtext) > 3000:
+                songtext = songtext[:3000]
             # Musikgenerierung mit API starten
             task_id = generate_music_piapi(songtext, song_title, style, negative_style)
 
@@ -632,7 +637,7 @@ Halte dich bitte an das folgende Format und die Struktur:
 [Bridge] \n
 [Chorus]\n\n
 
-gib nur den songtext aus
+gib nur den songtext aus ab [Verse 1], nichts anderes
 """
     endpoint = "https://api.piapi.ai/v1/chat/completions"
     headers = {
@@ -641,6 +646,7 @@ gib nur den songtext aus
     }
     data = {
         "model": "claude-3-5-haiku-20241022",
+        "max_tokens": 400,
         "messages": [
             {"role": "system", "content": sys_prompt},
             {"role": "user", "content": prompt},
@@ -652,7 +658,11 @@ gib nur den songtext aus
         if response_data.get("choices") and len(response_data["choices"]) > 0:
             message = response_data["choices"][0].get("message")
             if message:
-                return message.get("content")
+                songtext = message.get("content")
+                start_index = songtext.lower().find("[verse1]")
+                if start_index != -1:
+                    songtext = songtext[start_index:]
+                return songtext
 
         logging.warning(f"Couldn't receive songtext")
         return None
@@ -801,6 +811,23 @@ class JobManager:
 def main():
     # prompt = "Firmensong für 'Tillmar Logistik' Logistik vom echten Wikinger!"
     # generate_songtext_piapi_llm(prompt)
+    # return
+    # entries = db_helper.get_items_by_company_ids(["0d7d938ef91492c9254098027669e12b"])
+    # for entry in entries:
+    #     style = "Charts, Pop-Rock, Eingängig, Optimistisch"
+    #     negative_style = "hard rock, metal"
+    #     prompt = f"""
+    #     Firmenmusik für "{entry['company_title']}"
+    #     aus Branche "{entry['industry']}"
+    #     auf deutsch.
+    #     Firmenname am Anfang des 1. Vers nennen.
+    #     Stil ist {style}.
+
+    #     {entry['company_description']}
+    #     """
+    #     songtext = generate_songtext_piapi_llm(prompt)
+    #     print(songtext)
+
     # return
 
     last_company_id = progress.get("last_company_id")
