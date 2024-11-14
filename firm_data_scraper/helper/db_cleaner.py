@@ -1,3 +1,5 @@
+from datetime import datetime
+import requests
 from . import email_helper, scraper_helper, db_helper
 from concurrent.futures import ProcessPoolExecutor
 import concurrent.futures
@@ -466,9 +468,10 @@ def remove_attributes():
 
 
 def main():
-    ids = ["ede2daa1f2ac345435fe0f565c95af754", "sjflsdjfklds8979sdf7798sdf798ds7f"]
-    result = db_helper.get_items_by_company_ids(ids)
-    write_to_csv("custom_items", result)
+    clean_wrong_songtext()
+    # ids = ["ede2daa1f2ac345435fe0f565c95af754", "sjflsdjfklds8979sdf7798sdf798ds7f"]
+    # result = db_helper.get_items_by_company_ids(ids)
+    # write_to_csv("custom_items", result)
     """
     items = db_helper.fetch_items_concurrently()
     write_to_csv("db_all_21_10_24", items)
@@ -476,6 +479,68 @@ def main():
     fields = ["company_title", "industry", "company_id"]
     write_to_csv("db_first_50", first_50k_items, fields)
     """
+
+
+def clean_wrong_songtext():
+    # DynamoDB initialisieren
+    dynamodb = boto3.resource("dynamodb")
+    table = dynamodb.Table(
+        "company_info"
+    )  # Ersetze 'company_info' durch den Namen deiner Tabelle, falls nötig
+
+    # Definiere das Filterdatum als Unix-Timestamp
+    filter_date_str = "2024-11-14 17:53:42"
+    filter_date = int(
+        datetime.strptime(filter_date_str, "%Y-%m-%d %H:%M:%S").timestamp()
+    )
+
+    # Hole zunächst 80.000 Items aus der Datenbank
+    items = db_helper.fetch_all_items(limit=80000)
+    items_to_update = []
+
+    # Filtere Items nach Timestamp und prüfe auf den gewünschten String
+    for item in items:
+        song_produced = item.get("song_produced", 0)
+
+        # Prüfen, ob `song_produced` >= `filter_date`
+        if song_produced >= filter_date:
+            piapi_task_id = item.get("piapi_task_id")
+
+            if piapi_task_id:
+                # Anfrage an die PiAPI mit x-api-key Header
+                api_url = f"https://api.piapi.ai/api/suno/v1/lyrics/{piapi_task_id}"
+                headers = {
+                    "x-api-key": "REMOVED_PIAPI_KEY"
+                }
+                api_response = requests.get(api_url, headers=headers)
+
+                if api_response.status_code == 200:
+                    response_data = api_response.json()
+
+                    # Prüfe, ob "Hier ist der Songtext" oder "Hier ist der Song" im Antworttext enthalten ist
+                    input_text = response_data.get("data", {}).get("input", "")
+                    if (
+                        "Hier ist der Songtext" in input_text
+                        or "Hier ist der Song" in input_text
+                    ):
+                        # Füge das Item zur Liste der zu aktualisierenden Items hinzu
+                        items_to_update.append(item["company_id"])
+                else:
+                    print(
+                        f"Fehler beim Abrufen der API für Task ID {piapi_task_id}. Statuscode: {api_response.status_code}"
+                    )
+
+    # Lösche die Attribute für alle gesammelten Items
+    for company_id in items_to_update:
+        table.update_item(
+            Key={
+                "company_id": company_id
+            },  # Stelle sicher, dass 'company_id' korrekt ist
+            UpdateExpression="REMOVE piapi_task_id, song1_id, song2_id, song_excerpt_url",
+        )
+        print(f"Unerwünschte Attribute für Item mit ID {company_id} gelöscht.")
+
+    print("Bereinigung abgeschlossen.")
 
 
 if __name__ == "__main__":
