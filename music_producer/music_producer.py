@@ -565,9 +565,15 @@ def generate_music_piapi(songtext, title, style, negative_style):
     try:
         rate_limiter.wait()
         response = requests.post(endpoint, headers=headers, json=data)
+
+        # Überprüfen, ob ein Fehlercode vorliegt
+        if response.status_code != 200:
+            logging.warning(
+                f"Fehler: Statuscode {response.status_code} - {response.text}"
+            )
+            return None
+
         response_data = response.json()
-        # time.sleep(song_waittime)
-        # Task ID extrahieren
         return response_data["data"]["task_id"]
     except Exception as e:
         logging.error(f"<generate_music_piapi> Es ist ein Fehler aufgetreten: {e}")
@@ -796,6 +802,7 @@ def main():
     # prompt = "Firmensong für 'Tillmar Logistik' Logistik vom echten Wikinger!"
     # generate_songtext_piapi_llm(prompt)
     # return
+
     last_company_id = progress.get("last_company_id")
     batch_size = num_workers  # Begrenze die Anzahl der Einträge im Debug-Modus
     processed_entries = 0  # Zähler für die verarbeiteten Einträge
