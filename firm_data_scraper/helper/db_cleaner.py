@@ -468,7 +468,7 @@ def remove_attributes():
 
 
 def main():
-    clean_wrong_songtext()
+    delete_songs_produced_after()
     # ids = ["ede2daa1f2ac345435fe0f565c95af754", "sjflsdjfklds8979sdf7798sdf798ds7f"]
     # result = db_helper.get_items_by_company_ids(ids)
     # write_to_csv("custom_items", result)
@@ -481,6 +481,46 @@ def main():
     """
 
 
+def delete_songs_produced_after():
+    # DynamoDB initialisieren
+    dynamodb = boto3.resource("dynamodb")
+    table = dynamodb.Table(
+        "company_info"
+    )  # Ersetze 'company_info' durch den Namen deiner Tabelle, falls nötig
+
+    # Definiere das Filterdatum als Unix-Timestamp
+    filter_date_str = "2024-11-15 10:51:33"
+    filter_date = int(
+        datetime.strptime(filter_date_str, "%Y-%m-%d %H:%M:%S").timestamp()
+    )
+
+    # Hole zunächst 80.000 Items aus der Datenbank
+    items = db_helper.fetch_all_items(limit=80000)
+    items_to_update = []
+
+    # Filtere Items nach Timestamp und prüfe auf den gewünschten String
+    for item in items:
+        song_produced = item.get("song_produced", 0)
+
+        # Prüfen, ob `song_produced` >= `filter_date`
+        if song_produced >= filter_date:
+            items_to_update.append(item["company_id"])
+
+    print(f"found {len(items_to_update)} items")
+
+    # Lösche die Attribute für alle gesammelten Items
+    for company_id in items_to_update:
+        table.update_item(
+            Key={
+                "company_id": company_id
+            },  # Stelle sicher, dass 'company_id' korrekt ist
+            UpdateExpression="REMOVE piapi_task_id, song1_id, song2_id, song_excerpt_url",
+        )
+        print(f"Unerwünschte Attribute für Item mit ID {company_id} gelöscht.")
+
+    print("Bereinigung abgeschlossen.")
+
+
 def clean_wrong_songtext():
     # DynamoDB initialisieren
     dynamodb = boto3.resource("dynamodb")
@@ -489,7 +529,7 @@ def clean_wrong_songtext():
     )  # Ersetze 'company_info' durch den Namen deiner Tabelle, falls nötig
 
     # Definiere das Filterdatum als Unix-Timestamp
-    filter_date_str = "2024-11-14 17:53:42"
+    filter_date_str = "2024-11-15 10:51:33"
     filter_date = int(
         datetime.strptime(filter_date_str, "%Y-%m-%d %H:%M:%S").timestamp()
     )
