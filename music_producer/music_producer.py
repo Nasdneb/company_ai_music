@@ -296,7 +296,7 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
 
 
 # Musik generieren und in DynamoDB speichern
-def generate_and_store_music(entry, stop_event):
+def generate_and_store_music(entry, stop_event=None):
     global claude_daily_limit_reached
     logging.info(f"starting generation for {entry['company_title']}")
     start_time = time.time()
@@ -351,27 +351,28 @@ def generate_and_store_music(entry, stop_event):
                 logging.info(f"Generate lyrics with Claude attempt {attempt}...")
 
                 # Verwende die Claude-API
-                with lyrics_rate_limiter:
-                    songtext, status_code = claude.generate_songtext(prompt)
+                lyrics_rate_limiter.wait()
+                songtext, status_code = claude.generate_songtext(prompt)
 
-                    # Prüfe auf Rate-Limit und aktualisiere die globale Variable
-                    if status_code == 429:
-                        logging.warning("Reached rate limit of Claude.")
-                        with claude_limit_lock:
-                            claude_daily_limit_reached = (
-                                True  # Setze das Limit auf erreicht
-                            )
+                # Prüfe auf Rate-Limit und aktualisiere die globale Variable
+                if status_code == 429:
+                    logging.warning("Reached rate limit of Claude.")
+                    with claude_limit_lock:
+                        claude_daily_limit_reached = (
+                            True  # Setze das Limit auf erreicht
+                        )
 
-                    elif status_code == 529:
-                        logging.warning("claude overloaded. retrying...")
-                        logging.warning(f"sleeping for {wait_time}s...")
-                        time.sleep(wait_time)
-                        wait_time *= 2
-                        continue
+                elif status_code == 529:
+                    logging.warning("claude overloaded. retrying...")
+                    logging.warning(f"sleeping for {wait_time}s...")
+                    time.sleep(wait_time)
+                    wait_time *= 2
+                    continue
 
             # Wenn das Claude-Limit erreicht ist, oder wir bereits wissen, dass es erreicht wurde
             if claude_daily_limit_reached:
                 logging.info(f"Generating songtext with Piapi LLM attempt {attempt}...")
+                lyrics_rate_limiter.wait()
                 songtext = generate_songtext_piapi_llm(prompt)
 
             # songtext = generate_songtext_piapi(prompt)
@@ -414,7 +415,8 @@ def generate_and_store_music(entry, stop_event):
             save_progress(failed=True)
             # if claude and piapi llm not works, stop the whole process
             if claude_daily_limit_reached:
-                stop_event.set()
+                if stop_event:
+                    stop_event.set()
             return
 
         songtext = "[Very Short Intro]\n" + songtext
@@ -832,6 +834,10 @@ def test_lyrics():
 # Hauptprozess
 def main():
     # test_lyrics()
+    # return
+    # companies = db_helper.get_items_by_company_ids(["e56a7349cf3cbc989cb9517463124834"])
+    # for companie in companies:
+    #     generate_and_store_music(companie)
     # return
 
     last_company_id = progress.get("last_company_id")
