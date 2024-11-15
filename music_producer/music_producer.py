@@ -94,8 +94,8 @@ class RateLimiter:
             self.calls.append(now)
 
 
-# Instantiate the rate limiter with 27 calls per 60 seconds
-rate_limiter = RateLimiter(27, 60)
+# Instantiate the rate limiter with 30 calls per 60 seconds
+rate_limiter = RateLimiter(30, 60)
 
 
 # Lade Fortschritt
