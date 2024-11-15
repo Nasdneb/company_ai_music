@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from queue import Queue
 from firm_data_scraper.helper import db_helper, google_vertex, claude
 from multiprocessing import Semaphore, current_process, Lock
+from botocore.config import Config
 
 # Logging mit PID initialisieren
 logging.basicConfig(
@@ -30,7 +31,12 @@ logging.getLogger("botocore").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 # DynamoDB und S3 initialisieren
-dynamodb = boto3.resource("dynamodb")
+config = Config(
+    region_name="eu-north-1",
+    max_pool_connections=50,  # Erhöhe den Verbindungspool auf 50
+)
+
+dynamodb = boto3.resource("dynamodb", config=config)
 s3 = boto3.client("s3")
 
 # .env-Datei laden
