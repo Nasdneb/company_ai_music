@@ -16,7 +16,6 @@ from dotenv import load_dotenv
 from queue import Queue
 from firm_data_scraper.helper import db_helper, google_vertex, claude
 from multiprocessing import Semaphore, current_process, Lock
-from ratelimiter import RateLimiter
 
 # Logging mit PID initialisieren
 logging.basicConfig(
@@ -58,8 +57,6 @@ song_semaphore = threading.Semaphore(int(os.getenv("SONG_SEMAPHORE", 1)))
 claude_daily_limit_reached = False
 claude_limit_lock = threading.Lock()
 
-lyrics_rate_limiter = RateLimiter(max_calls=50, period=60)
-
 
 class RateLimiter:
     def __init__(self, max_calls, period):
@@ -95,7 +92,8 @@ class RateLimiter:
 
 
 # Instantiate the rate limiter with 30 calls per 60 seconds
-rate_limiter = RateLimiter(30, 60)
+song_rate_limiter = RateLimiter(30, 60)
+lyrics_rate_limiter = RateLimiter(49, 60)
 
 
 # Lade Fortschritt
@@ -568,7 +566,7 @@ def generate_music_piapi(songtext, title, style, negative_style):
     }
     # with song_semaphore:
     try:
-        rate_limiter.wait()
+        song_rate_limiter.wait()
         response = requests.post(endpoint, headers=headers, json=data)
 
         # Überprüfen, ob ein Fehlercode vorliegt
@@ -603,7 +601,7 @@ def generate_songtext_piapi(prompt):
 
     with song_semaphore:
         try:
-            rate_limiter.wait()
+            song_rate_limiter.wait()
             response = requests.post(endpoint, headers=headers, json=data)
             response_data = response.json()
             time.sleep(song_waittime)
@@ -624,11 +622,13 @@ def generate_songtext_piapi_llm(prompt):
     sys_prompt = """
 Erstelle einen deutschen Songtext für die Firmeninfos, die du von mir bekommst. 
 Der Text soll in einem inspirierenden, optimistischen Ton verfasst sein, sich reimen und den Unternehmensnamen im ersten Vers erwähnen. 
-Kurze Sätze (max. 5 Wörter)!
-Verwende einfache Wörter!
-Vermeide lange Wörter (max. 3 Silben)
-Nimm den Teil aus dem Unternehmensnamen, der für den Song am wichtigsten ist. 
-Halte dich bitte an das folgende Format und die Struktur:
+-> Kurze Sätze (max. 8 Wörter)!!!
+-> 4-6 Sätze pro Vers
+-> Reimende Sätze!
+-> Verwende einfache Wörter!
+-> Vermeide lange Wörter (max. 3 Silben)
+-> Nimm den Teil aus dem Unternehmensnamen, der für den Song am wichtigsten ist. 
+-> Halte dich bitte an das folgende Format und die Struktur:
 
 [Verse] \n
 [Verse 2]\n
@@ -637,7 +637,7 @@ Halte dich bitte an das folgende Format und die Struktur:
 [Bridge] \n
 [Chorus]\n\n
 
-gib nur den songtext aus ab [Verse 1], nichts anderes
+gib nur den songtext aus, nichts anderes
 """
     endpoint = "https://api.piapi.ai/v1/chat/completions"
     headers = {
@@ -646,7 +646,7 @@ gib nur den songtext aus ab [Verse 1], nichts anderes
     }
     data = {
         "model": "claude-3-5-haiku-20241022",
-        "max_tokens": 400,
+        "max_tokens": 500,
         "messages": [
             {"role": "system", "content": sys_prompt},
             {"role": "user", "content": prompt},
@@ -659,7 +659,7 @@ gib nur den songtext aus ab [Verse 1], nichts anderes
             message = response_data["choices"][0].get("message")
             if message:
                 songtext = message.get("content")
-                start_index = songtext.lower().find("[verse1]")
+                start_index = songtext.lower().find("[verse")
                 if start_index != -1:
                     songtext = songtext[start_index:]
                 return songtext
@@ -807,27 +807,31 @@ class JobManager:
                 logging.info(f"Übersprungen: {remaining} Jobs aufgrund des Stop-Events")
 
 
+def test_lyrics():
+    companies = db_helper.get_items_by_company_ids(
+        ["sjflsdjfklds8979sdf7798sdf798ds7f"]
+    )
+    for companie in companies:
+        style = "Charts, Pop-Rock, Eingängig, Optimistisch"
+        prompt = f"""
+        Firmenmusik für "{companie['company_title']}" 
+        aus Branche "{companie['industry']}"
+        auf deutsch.
+        Firmenname am Anfang des 1. Vers nennen. 
+        Stil ist {style}.
+
+        {companie['company_description']}
+        """
+
+        songtext1, _ = claude.generate_songtext(prompt)
+        songtext2 = generate_songtext_piapi_llm(prompt)
+        print(songtext1)
+        print(songtext2)
+
+
 # Hauptprozess
 def main():
-    # prompt = "Firmensong für 'Tillmar Logistik' Logistik vom echten Wikinger!"
-    # generate_songtext_piapi_llm(prompt)
-    # return
-    # entries = db_helper.get_items_by_company_ids(["0d7d938ef91492c9254098027669e12b"])
-    # for entry in entries:
-    #     style = "Charts, Pop-Rock, Eingängig, Optimistisch"
-    #     negative_style = "hard rock, metal"
-    #     prompt = f"""
-    #     Firmenmusik für "{entry['company_title']}"
-    #     aus Branche "{entry['industry']}"
-    #     auf deutsch.
-    #     Firmenname am Anfang des 1. Vers nennen.
-    #     Stil ist {style}.
-
-    #     {entry['company_description']}
-    #     """
-    #     songtext = generate_songtext_piapi_llm(prompt)
-    #     print(songtext)
-
+    # test_lyrics()
     # return
 
     last_company_id = progress.get("last_company_id")

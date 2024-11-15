@@ -17,11 +17,13 @@ client = anthropic.Anthropic(
 system_prompt = """
 Erstelle einen deutschen Songtext für die Firmeninfos, die du von mir bekommst. 
 Der Text soll in einem inspirierenden, optimistischen Ton verfasst sein, sich reimen und den Unternehmensnamen im ersten Vers erwähnen. 
-Kurze Sätze (max. 5 Wörter)!
-Verwende einfache Wörter!
-Vermeide lange Wörter (max. 3 Silben)
-Nimm den Teil aus dem Unternehmensnamen, der für den Song am wichtigsten ist. 
-Halte dich bitte an das folgende Format und die Struktur:
+-> Kurze Sätze (max. 5 Wörter)!!!
+-> 4-6 Sätze pro Vers
+-> Reimende Sätze!
+-> Verwende einfache Wörter!
+-> Vermeide lange Wörter (max. 3 Silben)
+-> Nimm den Teil aus dem Unternehmensnamen, der für den Song am wichtigsten ist. 
+-> Halte dich bitte an das folgende Format und die Struktur:
 
 [Verse] \n
 [Verse 2]\n
@@ -30,7 +32,7 @@ Halte dich bitte an das folgende Format und die Struktur:
 [Bridge] \n
 [Chorus]\n\n
 
-gib nur den songtext aus ab [Verse 1], nichts anderes
+gib nur den songtext aus, nichts anderes
 """
 
 
@@ -44,7 +46,7 @@ def generate_songtext(prompt):
 
     data = {
         "model": "claude-3-haiku-20240307",
-        "max_tokens": 400,
+        "max_tokens": 500,
         "temperature": 0.2,
         "system": system_prompt,
         "messages": [
@@ -69,7 +71,7 @@ def generate_songtext(prompt):
 
         # Extrahiere den Textinhalt
         songtext = response_json["content"][0]["text"]
-        start_index = songtext.lower().find("[verse1]")
+        start_index = songtext.lower().find("[verse")
         if start_index != -1:
             songtext = songtext[start_index:]
         # Rückgabe des Textinhalts und der verbleibenden Tokens
