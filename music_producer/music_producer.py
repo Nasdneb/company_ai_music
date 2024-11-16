@@ -367,9 +367,9 @@ def generate_and_store_music(entry, stop_event=None):
                         claude_daily_limit_reached = (
                             True  # Setze das Limit auf erreicht
                         )
-                        save_progress(failed=True)
-                        stop_event.set()
-                        return
+                        # save_progress(failed=True)
+                        # stop_event.set()
+                        # return
 
                 elif status_code == 529:
                     logging.warning("claude overloaded. retrying...")
@@ -664,7 +664,7 @@ gib nur den songtext aus, nichts anderes
         ],
     }
     try:
-        response = requests.post(endpoint, headers=headers, json=data)
+        response = requests.post(endpoint, headers=headers, json=data, timeout=10)
         response_data = response.json()
         if response_data.get("choices") and len(response_data["choices"]) > 0:
             message = response_data["choices"][0].get("message")
