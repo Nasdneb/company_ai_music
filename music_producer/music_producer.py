@@ -367,6 +367,9 @@ def generate_and_store_music(entry, stop_event=None):
                         claude_daily_limit_reached = (
                             True  # Setze das Limit auf erreicht
                         )
+                        save_progress(failed=True)
+                        stop_event.set()
+                        return
 
                 elif status_code == 529:
                     logging.warning("claude overloaded. retrying...")
