@@ -1,4 +1,5 @@
 import signal
+import traceback
 import boto3
 import requests
 import json
@@ -376,6 +377,7 @@ def generate_and_store_music(entry, stop_event=None):
                 logging.warning(
                     f"Reached rate limit of Claude. sleeping for {retry_after_seconds}s"
                 )
+                retry_after_seconds = int(retry_after_seconds)
                 time.sleep(retry_after_seconds)
                 continue
                 # save_progress(failed=True)
@@ -534,6 +536,8 @@ def generate_and_store_music(entry, stop_event=None):
 
     except Exception as e:
         logging.error(f"Fehler bei der Verarbeitung von {entry['company_id']}: {e}")
+        logging.error("Stacktrace:")
+        logging.error(traceback.format_exc())  # Stacktrace als String loggen
         save_progress(failed=True)
 
 
