@@ -434,9 +434,9 @@ def generate_and_store_music(entry, stop_event=None):
             )
             save_progress(failed=True)
             # if claude and piapi llm not works, stop the whole process
-            if claude_limit_reached:
-                if stop_event:
-                    stop_event.set()
+            if stop_event:
+                logging.warning("Stopping all threads...")
+                stop_event.set()
             return
 
         songtext = "[Very Short Intro]\n" + songtext
@@ -770,6 +770,8 @@ class JobManager:
                 # logging.info("company already has a song. skipping")
                 generate_and_store_music(company, self.stop_event)
 
+            if self.stop_event.is_set():
+                self.shutdown_flag = True
             self.completed_jobs += 1
 
         except Exception as e:
