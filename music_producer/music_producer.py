@@ -60,8 +60,17 @@ piapi_key = os.getenv("PIAPI_KEY", "")
 max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende Einträge
 song_semaphore = threading.Semaphore(int(os.getenv("SONG_SEMAPHORE", 1)))
 
-claude_daily_limit_reached = False
+claude_limit_reached = False
 claude_limit_lock = threading.Lock()
+
+
+def retry_claude(seconds):
+    global claude_limit_reached
+    logging.info(f"Retry claude after {seconds} seconds...")
+    time.sleep(seconds)
+    with claude_limit_lock:
+        claude_limit_reached = False
+        logging.info(f"Reactivated claude...")
 
 
 class RateLimiter:
@@ -99,7 +108,7 @@ class RateLimiter:
 
 # Instantiate the rate limiter with 30 calls per 60 seconds
 song_rate_limiter = RateLimiter(30, 60)
-lyrics_rate_limiter = RateLimiter(49, 60)
+lyrics_rate_limiter = RateLimiter(40, 60)
 
 
 # Lade Fortschritt
@@ -303,7 +312,7 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
 
 # Musik generieren und in DynamoDB speichern
 def generate_and_store_music(entry, stop_event=None):
-    global claude_daily_limit_reached
+    global claude_limit_reached
     logging.info(f"starting generation for {entry['company_title']}")
     start_time = time.time()
     company_description = entry.get("company_description", "")
@@ -337,7 +346,7 @@ def generate_and_store_music(entry, stop_event=None):
         # prompt = prompt.replace("massiv", "")
         # prompt = prompt.replace("Wände", "")
 
-        max_attempts = 3
+        max_attempts = 5
         wait_time = 2
         attempt = 0
         songtext, song_title = None, None
@@ -353,36 +362,38 @@ def generate_and_store_music(entry, stop_event=None):
             # songtext_task_id = generate_songtext_piapi(
             #     small_prompt if status == "failed" else prompt
             # )
-            if not claude_daily_limit_reached:
-                logging.info(f"Generate lyrics with Claude attempt {attempt}...")
 
-                # Verwende die Claude-API
-                lyrics_rate_limiter.wait()
-                songtext, status_code = claude.generate_songtext(prompt)
+            logging.info(f"Generate lyrics with Claude attempt {attempt}...")
 
-                # Prüfe auf Rate-Limit und aktualisiere die globale Variable
-                if status_code == 429:
-                    logging.warning("Reached rate limit of Claude.")
-                    with claude_limit_lock:
-                        claude_daily_limit_reached = (
-                            True  # Setze das Limit auf erreicht
-                        )
-                        # save_progress(failed=True)
-                        # stop_event.set()
-                        # return
+            # Verwende die Claude-API
+            lyrics_rate_limiter.wait()
+            songtext, status_code, retry_after_seconds = claude.generate_songtext(
+                prompt
+            )
 
-                elif status_code == 529:
-                    logging.warning("claude overloaded. retrying...")
-                    logging.warning(f"sleeping for {wait_time}s...")
-                    time.sleep(wait_time)
-                    wait_time *= 2
-                    continue
+            # Prüfe auf Rate-Limit und aktualisiere die globale Variable
+            if status_code == 429:
+                logging.warning(
+                    f"Reached rate limit of Claude. sleeping for {retry_after_seconds}s"
+                )
+                time.sleep(retry_after_seconds)
+                continue
+                # save_progress(failed=True)
+                # stop_event.set()
+                # return
+
+            elif status_code == 529:
+                logging.warning("claude overloaded. retrying...")
+                logging.warning(f"sleeping for {wait_time}s...")
+                time.sleep(wait_time)
+                wait_time *= 2
+                continue
 
             # Wenn das Claude-Limit erreicht ist, oder wir bereits wissen, dass es erreicht wurde
-            if claude_daily_limit_reached:
-                logging.info(f"Generating songtext with Piapi LLM attempt {attempt}...")
-                lyrics_rate_limiter.wait()
-                songtext = generate_songtext_piapi_llm(prompt)
+            # if claude_limit_reached:
+            #     logging.info(f"Generating songtext with Piapi LLM attempt {attempt}...")
+            #     lyrics_rate_limiter.wait()
+            #     songtext = generate_songtext_piapi_llm(prompt)
 
             # songtext = generate_songtext_piapi(prompt)
             song_title = f"Firmensong {entry['company_title']}"
@@ -423,7 +434,7 @@ def generate_and_store_music(entry, stop_event=None):
             )
             save_progress(failed=True)
             # if claude and piapi llm not works, stop the whole process
-            if claude_daily_limit_reached:
+            if claude_limit_reached:
                 if stop_event:
                     stop_event.set()
             return

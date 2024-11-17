@@ -75,7 +75,10 @@ def generate_songtext(prompt):
         if start_index != -1:
             songtext = songtext[start_index:]
         # Rückgabe des Textinhalts und der verbleibenden Tokens
-        return songtext, 200
+        return songtext, 200, 0
+    elif response.status_code == 429:
+        retry_after_seconds = response.headers.get("retry-after")
+        return None, 429, retry_after_seconds
     else:
         logging.warning(f"claude.py: Fehler: {response.status_code}")
-        return None, response.status_code
+        return None, response.status_code, 0
