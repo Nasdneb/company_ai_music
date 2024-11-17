@@ -429,7 +429,7 @@ def generate_and_store_music(entry, stop_event=None):
                 time.sleep(wait_time)
                 wait_time *= 2
 
-        if not songtext and song_title:
+        if not songtext:
             # logging.error(f"error retrieving songtext for task ID {songtext_task_id}")
             logging.error(
                 f"error retrieving songtext for company ID {entry['company_id']} after max attempts"
