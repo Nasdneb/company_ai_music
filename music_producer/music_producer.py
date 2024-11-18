@@ -293,13 +293,16 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
                         if downloaded_bytes >= bytes_to_download:
                             # logging.info( f"Download took {(time.time() - start_time):.2f} seconds")
                             break
+                            return True
         else:
             print(
                 f"Fehler beim Herunterladen der Datei. Status Code: {response.status_code}"
             )
             print(response.text)  # Fehlertext ausgeben
+            return False
     except Exception as e:
         print(f"Es ist ein Fehler aufgetreten: {e}")
+        return False
 
 
 # Musik generieren und in DynamoDB speichern
@@ -554,6 +557,21 @@ def update_dynamodb(company_id, song1_key, song2_key, song_excerpt_url, task_id)
     )
 
 
+def update_songexcerpt(company_id, song_excerpt_url):
+    # Aktuellen Unix-Timestamp erhalten (Sekunden seit 1. Januar 1970)
+    current_timestamp = int(time.time())
+
+    # Update in DynamoDB durchführen
+    table = dynamodb.Table(table_name)
+    table.update_item(
+        Key={"company_id": company_id},
+        UpdateExpression="SET song_excerpt_url = :excerpt",
+        ExpressionAttributeValues={
+            ":excerpt": song_excerpt_url,
+        },
+    )
+
+
 # DynamoDB Batch-Lesen
 def fetch_companies_from_dynamodb(last_company_id, batch_size):
     table = dynamodb.Table(table_name)
@@ -691,6 +709,42 @@ gib nur den songtext aus, nichts anderes
         return []
 
 
+def get_missing_songexcerpt(company):
+    logging.info(f"adding missing song excerpt for: {company['company_id']}")
+    worker_id = threading.current_thread().name
+    unique_filename = f"{worker_id}_{uuid.uuid4().hex[:8]}_excerpt.mp3"
+    excerpt_path = f"/tmp/{unique_filename}"
+
+    song1_id = company.get("song1_id")
+    song_url = f"https://cdn1.suno.ai/{song1_id}.mp3"
+    excerpt_key = f"{song1_id}_excerpt.mp3"
+
+    try:
+        success = download_excerpt(song_url, excerpt_path, estimated_bitrate_kbps=192)
+        if not success:
+            update_dynamodb(
+                company["company_id"], "missing", "missing", "missing", "failed"
+            )
+            return
+        # Speichere den Excerpt in S3
+        with open(excerpt_path, "rb") as excerpt_file:
+            s3.put_object(Bucket="song-excerpts", Key=excerpt_key, Body=excerpt_file)
+
+        # Erstelle die URL des Excerpts in S3
+        excerpt_url = f"{s3.meta.endpoint_url}/song-excerpts/{excerpt_key}"
+        # Entferne die temporäre Datei nach dem Hochladen
+        os.remove(excerpt_path)
+
+        update_songexcerpt(company["company_id"], excerpt_url)
+
+        logging.info(f"<SUCCESS> for company ID: {company['company_id']}")
+
+    except Exception as e:
+        logging.error(f"Fehler bei der Verarbeitung von {company['company_id']}: {e}")
+        logging.error("Stacktrace:")
+        logging.error(traceback.format_exc())  # Stacktrace als String loggen
+
+
 class JobManager:
     def __init__(self, companies, num_workers):
         self.companies = companies
@@ -759,9 +813,17 @@ class JobManager:
                 logging.info(f"Überspringe {company} - Stop-Event ist gesetzt")
                 return
 
-            if not company.get("song1_id") and not company.get("piapi_task_id"):
+            if not company.get("song1_id") or company.get("song1_id") == "missing":
                 # logging.info("company already has a song. skipping")
                 generate_and_store_music(company, self.stop_event)
+
+            # if (
+            #     company.get("song1_id")
+            #     and company["song1_id"] != "missing"
+            #     and company["song_excerpt_url"] == "missing"
+            #     and company.get("piapi_task_id")
+            # ):
+            #     get_missing_songexcerpt(company)
 
             if self.stop_event.is_set():
                 self.shutdown_flag = True
@@ -882,7 +944,7 @@ def main():
 
     # Optional: Bei Debug-Modus die Anzahl der Einträge begrenzen
     companies = db_helper.fetch_all_items(limit=max_entries)
-    # ids = ["sjflsdjfklds8979sdf7798sdf798ds7f", "Jflsdlfjsd89u98sdfdsf980334lkjljf34j"]
+    # ids = ["edd09888f12107f4cee4ce40654900af", "ec39251c5d5e32d009b7f7679ff430fe"]
     # companies = db_helper.get_items_by_company_ids(ids)
 
     manager = JobManager(companies, num_workers=num_workers)
