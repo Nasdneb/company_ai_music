@@ -11,7 +11,13 @@ CHECK_INTERVAL = 60 * 5  # Intervall in Sekunden (2 Minute)
 
 
 def fetch_status():
-    items = db_helper.fetch_all_items(limit=50000)
+    items = db_helper.fetch_all_items(limit=80000)
+
+    count_todo = sum(
+        1
+        for item in items
+        if (not item.get("song1_id") or item.get("song1_id") == "missing")
+    )
 
     count_with_song1_id = sum(
         1
@@ -44,10 +50,14 @@ def fetch_status():
         if not item.get("song1_id") and not item.get("piapi_task_id")
     )
 
+    count_description = sum(1 for item in items if item.get("company_description"))
+
     logging.info(f"Items mit 'song1_id' und excerpt: {count_with_song1_id}")
     logging.info(f"Items mit missing excerpt: {count_with_missing_excerpt}")
     logging.info(f"Items mit missing ids: {count_with_missing_ids}")
     logging.info(f"unprocessed Items: {count_unprocessed}")
+    logging.info(f"with description: {count_description}")
+    logging.info(f"with todo: {count_todo}")
 
 
 def fetch_and_check_items():
@@ -57,7 +67,7 @@ def fetch_and_check_items():
 
     while True:
         # Items aus der DB holen
-        items = db_helper.fetch_all_items(limit=80000)
+        items = db_helper.fetch_all_items(limit=50000)
 
         # Anzahl der Items mit "song1_id" prüfen
         count_with_song1_id = sum(
