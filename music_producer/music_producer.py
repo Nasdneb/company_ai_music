@@ -813,17 +813,17 @@ class JobManager:
                 logging.info(f"Überspringe {company} - Stop-Event ist gesetzt")
                 return
 
-            if not company.get("song1_id") or company.get("song1_id") == "missing":
-                # logging.info("company already has a song. skipping")
-                generate_and_store_music(company, self.stop_event)
+            # if not company.get("song1_id") or company.get("song1_id") == "missing":
+            #     # logging.info("company already has a song. skipping")
+            #     generate_and_store_music(company, self.stop_event)
 
-            # if (
-            #     company.get("song1_id")
-            #     and company["song1_id"] != "missing"
-            #     and company["song_excerpt_url"] == "missing"
-            #     and company.get("piapi_task_id")
-            # ):
-            #     get_missing_songexcerpt(company)
+            if (
+                company.get("song1_id")
+                and company["song1_id"] != "missing"
+                and company["song_excerpt_url"] == "missing"
+                and company.get("piapi_task_id")
+            ):
+                get_missing_songexcerpt(company)
 
             if self.stop_event.is_set():
                 self.shutdown_flag = True
