@@ -437,8 +437,9 @@ def generate_and_store_music(entry, stop_event=None):
             save_progress(failed=True)
             # if claude and piapi llm not works, stop the whole process
             if stop_event:
-                logging.warning("Stopping all threads...")
-                stop_event.set()
+                if not stop_event.is_set():
+                    logging.warning("Stopping all threads...")
+                    stop_event.set()
             return
 
         songtext = "[Very Short Intro]\n" + songtext
