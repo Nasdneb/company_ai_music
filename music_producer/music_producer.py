@@ -881,9 +881,7 @@ def main():
         return
 
     # Optional: Bei Debug-Modus die Anzahl der Einträge begrenzen
-    companies = db_helper.fetch_all_items(
-        limit=max_entries, start_company_id=last_company_id
-    )
+    companies = db_helper.fetch_all_items(limit=max_entries)
     # ids = ["sjflsdjfklds8979sdf7798sdf798ds7f", "Jflsdlfjsd89u98sdfdsf980334lkjljf34j"]
     # companies = db_helper.get_items_by_company_ids(ids)
 
