@@ -107,10 +107,17 @@ def remove_attributes(item, attributes_to_remove):
         "company_id": item["company_id"]
     }  # Passe den Primärschlüssel an deine Tabelle an
 
-    # Entferne die Attribute mit UpdateItem
-    update_expression = "REMOVE " + ", ".join(attributes_to_remove)
+    update_expression = "REMOVE " + ", ".join(
+        [f"#{attr}" for attr in attributes_to_remove]
+    )
+    expression_attribute_names = {f"#{attr}": attr for attr in attributes_to_remove}
+
     try:
-        table.update_item(Key=key, UpdateExpression=update_expression)
+        table.update_item(
+            Key=key,
+            UpdateExpression=update_expression,
+            ExpressionAttributeNames=expression_attribute_names,
+        )
     except Exception as e:
         print(
             f"Fehler beim Löschen der Attribute für company_id: {item['company_id']}: {e}"

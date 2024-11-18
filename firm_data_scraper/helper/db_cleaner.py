@@ -452,33 +452,33 @@ def delete_duplicates(duplicates, max_workers=10):
     print(f"Fehlgeschlagene Löschvorgänge: {len(duplicates) - successful_deletions}")
 
 
-def remove_attributes():
-    attributes_to_delete = [
-        "email_round_1_sent",
-        "email_round_2_sent",
-        "song1_key",
-        "song1_url",
-        "song2_url",
-        "song2_key",
-        "song_full_url",
-    ]
+def remove_attributes(attributes_to_delete):
     items = db_helper.fetch_items_concurrently()
     db_helper.clean_items_multithreaded(attributes_to_delete, items)
     print(f"finished removing attributes {attributes_to_delete}")
 
 
 def main():
-    delete_songs_produced_after()
+
     # ids = ["ede2daa1f2ac345435fe0f565c95af754", "sjflsdjfklds8979sdf7798sdf798ds7f"]
     # result = db_helper.get_items_by_company_ids(ids)
     # write_to_csv("custom_items", result)
-    """
-    items = db_helper.fetch_items_concurrently()
-    write_to_csv("db_all_21_10_24", items)
+
+    items = db_helper.fetch_all_items(limit=40000)
+    filtered_items = [
+        item
+        for item in items
+        if item.get("song1_id")
+        and item["song1_id"] != "missing"
+        and item.get("song_excerpt_url")
+        and item["song_excerpt_url"] != "missing"
+        and item.get("piapi_task_id")
+    ]
+    first_40k_items = filtered_items[:40000]
+    write_to_csv("first_40", first_40k_items)
     first_50k_items = items[:50000]
     fields = ["company_title", "industry", "company_id"]
     write_to_csv("db_first_50", first_50k_items, fields)
-    """
 
 
 def delete_songs_produced_after():

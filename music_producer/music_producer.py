@@ -62,16 +62,7 @@ max_entries = int(os.getenv("MAX_ENTRIES", 80000))  # Maximal zu verarbeitende E
 song_semaphore = threading.Semaphore(int(os.getenv("SONG_SEMAPHORE", 1)))
 
 claude_limit_reached = False
-claude_limit_lock = threading.Lock()
-
-
-def retry_claude(seconds):
-    global claude_limit_reached
-    logging.info(f"Retry claude after {seconds} seconds...")
-    time.sleep(seconds)
-    with claude_limit_lock:
-        claude_limit_reached = False
-        logging.info(f"Reactivated claude...")
+claude_retry_lock = threading.Lock()
 
 
 class RateLimiter:
@@ -377,9 +368,10 @@ def generate_and_store_music(entry, stop_event=None):
                 logging.warning(
                     f"Reached rate limit of Claude. sleeping for {retry_after_seconds}s"
                 )
-                retry_after_seconds = int(retry_after_seconds)
-                time.sleep(retry_after_seconds)
-                continue
+                with claude_retry_lock:
+                    retry_after_seconds = int(retry_after_seconds)
+                    time.sleep(retry_after_seconds)
+                    continue
                 # save_progress(failed=True)
                 # stop_event.set()
                 # return
