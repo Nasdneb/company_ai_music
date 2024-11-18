@@ -759,11 +759,7 @@ class JobManager:
                 logging.info(f"Überspringe {company} - Stop-Event ist gesetzt")
                 return
 
-            if not (
-                company.get("piapi_task_id")
-                and company.get("song1_id")
-                and company["song1_id"] != "missing"
-            ):
+            if not company.get("song1_id") and not company.get("piapi_task_id"):
                 # logging.info("company already has a song. skipping")
                 generate_and_store_music(company, self.stop_event)
 

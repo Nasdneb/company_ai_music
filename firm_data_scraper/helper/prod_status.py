@@ -11,7 +11,7 @@ CHECK_INTERVAL = 60 * 5  # Intervall in Sekunden (2 Minute)
 
 
 def fetch_status():
-    items = db_helper.fetch_all_items(limit=80000)
+    items = db_helper.fetch_all_items(limit=50000)
 
     count_with_song1_id = sum(
         1
@@ -95,4 +95,4 @@ def fetch_and_check_items():
 
 
 if __name__ == "__main__":
-    fetch_and_check_items()
+    fetch_status()
