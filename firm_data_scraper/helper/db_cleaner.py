@@ -1,4 +1,5 @@
 from datetime import datetime
+from urllib.parse import quote
 import requests
 from . import email_helper, scraper_helper, db_helper
 from concurrent.futures import ProcessPoolExecutor
@@ -460,11 +461,15 @@ def remove_attributes(attributes_to_delete):
 
 def main():
 
-    # ids = ["ede2daa1f2ac345435fe0f565c95af754", "sjflsdjfklds8979sdf7798sdf798ds7f"]
-    # result = db_helper.get_items_by_company_ids(ids)
+    ids = [
+        "ede2daa1f2ac345435fe0f565c95af754",
+        "sjflsdjfklds8979sdf7798sdf798ds7f",
+        "Jflsdlfjsd89u98sdfdsf980334lkjljf34j",
+    ]
+    items = db_helper.get_items_by_company_ids(ids)
     # write_to_csv("custom_items", result)
 
-    items = db_helper.fetch_all_items(limit=40000)
+    # items = db_helper.fetch_all_items(limit=50000)
     filtered_items = [
         item
         for item in items
@@ -472,13 +477,13 @@ def main():
         and item["song1_id"] != "missing"
         and item.get("song_excerpt_url")
         and item["song_excerpt_url"] != "missing"
-        and item.get("piapi_task_id")
+        #   and item.get("piapi_task_id")
     ]
     first_40k_items = filtered_items[:40000]
-    write_to_csv("first_40", first_40k_items)
-    first_50k_items = items[:50000]
-    fields = ["company_title", "industry", "company_id"]
-    write_to_csv("db_first_50", first_50k_items, fields)
+    for item in first_40k_items:
+        item["company_title"] = quote(item["company_title"], safe="")
+
+    write_to_csv("test_list", first_40k_items)
 
 
 def delete_songs_produced_after():
