@@ -222,7 +222,7 @@ Beiträge sind willkommen! Bitte stelle sicher, dass:
 
 ## 📄 Lizenz
 
-[Lizenz hier einfügen]
+Dieses Projekt ist unter der MIT-Lizenz lizenziert. Siehe [LICENSE](LICENSE) Datei für Details.
 
 ## 🙏 Danksagungen
 
