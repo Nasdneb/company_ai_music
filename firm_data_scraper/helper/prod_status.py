@@ -11,7 +11,9 @@ CHECK_INTERVAL = 60 * 5  # Intervall in Sekunden (2 Minute)
 
 
 def fetch_status():
-    items = db_helper.fetch_all_items(limit=80000)
+    items = db_helper.fetch_all_items(
+        limit=20000, start_company_id="5e143521e032f031de0222d2e6cc13c2"
+    )
 
     count_todo = sum(
         1

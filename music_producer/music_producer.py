@@ -292,7 +292,6 @@ def download_excerpt(song_url, output_path, estimated_bitrate_kbps=128):
                         # Wenn wir genug Bytes für die ersten 20 Sekunden heruntergeladen haben, stoppen
                         if downloaded_bytes >= bytes_to_download:
                             # logging.info( f"Download took {(time.time() - start_time):.2f} seconds")
-                            break
                             return True
         else:
             print(
@@ -723,8 +722,13 @@ def get_missing_songexcerpt(company):
         success = download_excerpt(song_url, excerpt_path, estimated_bitrate_kbps=192)
         if not success:
             update_dynamodb(
-                company["company_id"], "missing", "missing", "missing", "failed"
+                company["company_id"],
+                "missing",
+                "missing",
+                "missing",
+                company["piapi_task_id"],
             )
+            logging.info(f"<FAILED> for company ID: {company['company_id']}")
             return
         # Speichere den Excerpt in S3
         with open(excerpt_path, "rb") as excerpt_file:
@@ -746,13 +750,14 @@ def get_missing_songexcerpt(company):
 
 
 class JobManager:
-    def __init__(self, companies, num_workers):
+    def __init__(self, companies, num_workers, only_excerpt):
         self.companies = companies
         self.num_workers = num_workers
         self.stop_event = threading.Event()
         self.job_queue = Queue()
         self.completed_jobs = 0
         self.shutdown_flag = False
+        self.only_excerpt = only_excerpt
 
         # Fülle initial die Job-Queue
         for company in companies:
@@ -812,18 +817,18 @@ class JobManager:
             if self.stop_event.is_set():
                 logging.info(f"Überspringe {company} - Stop-Event ist gesetzt")
                 return
-
-            # if not company.get("song1_id") or company.get("song1_id") == "missing":
-            #     # logging.info("company already has a song. skipping")
-            #     generate_and_store_music(company, self.stop_event)
-
-            if (
-                company.get("song1_id")
-                and company["song1_id"] != "missing"
-                and company["song_excerpt_url"] == "missing"
-                and company.get("piapi_task_id")
-            ):
-                get_missing_songexcerpt(company)
+            if self.only_excerpt:
+                if (
+                    company.get("song1_id")
+                    and company["song1_id"] != "missing"
+                    and company["song_excerpt_url"] == "missing"
+                    and company.get("piapi_task_id")
+                ):
+                    get_missing_songexcerpt(company)
+            else:
+                if not company.get("song1_id") or company.get("song1_id") == "missing":
+                    # logging.info("company already has a song. skipping")
+                    generate_and_store_music(company, self.stop_event)
 
             if self.stop_event.is_set():
                 self.shutdown_flag = True
@@ -943,11 +948,11 @@ def main():
         return
 
     # Optional: Bei Debug-Modus die Anzahl der Einträge begrenzen
-    companies = db_helper.fetch_all_items(limit=max_entries)
-    # ids = ["edd09888f12107f4cee4ce40654900af", "ec39251c5d5e32d009b7f7679ff430fe"]
-    # companies = db_helper.get_items_by_company_ids(ids)
-
-    manager = JobManager(companies, num_workers=num_workers)
+    # companies = db_helper.fetch_all_items(limit=max_entries)
+    ids = ["ede2daa1f2ac345435fe0f565c95af754"]
+    companies = db_helper.get_items_by_company_ids(ids)
+    only_excerpt = False
+    manager = JobManager(companies, num_workers=num_workers, only_excerpt=only_excerpt)
     manager.process_jobs()
     # with tqdm(total=len(companies), desc="Processing Companies") as pbar:
     #     # ThreadPoolExecutor verwenden

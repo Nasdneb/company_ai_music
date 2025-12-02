@@ -4,11 +4,13 @@ from email.header import decode_header
 import html2text
 import re
 
+import os
+
 # IMAP-Server-Konfiguration
-IMAP_SERVER = "imap.hostinger.com"
-IMAP_PORT = 993
-USERNAME = "alexej@beatwizard.de"  # Deine E-Mail-Adresse
-PASSWORD = "REMOVED_EMAIL_PASSWORD"  # Dein E-Mail-Passwort
+IMAP_SERVER = os.getenv("IMAP_SERVER", "imap.hostinger.com")
+IMAP_PORT = int(os.getenv("IMAP_PORT", "993"))
+USERNAME = os.getenv("IMAP_USERNAME", "")  # Deine E-Mail-Adresse
+PASSWORD = os.getenv("IMAP_PASSWORD", "")  # Dein E-Mail-Passwort
 
 
 # Verbindung zum IMAP-Server herstellen

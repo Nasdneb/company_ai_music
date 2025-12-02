@@ -50,6 +50,8 @@ coverage.xml
 
 # Environments
 .env
+.env.*
+!.env.example
 .venv
 env/
 venv/
@@ -93,7 +95,13 @@ $RECYCLE.BIN/
 /firm_data_scraper/oertliche_progress/
 /firm_data_scraper/test/
 /old_csv's
-sendgrid.env
-
+*.env
+!*.env.example
 songs_progress.json
-.env.music_production
+temp_songs/
+/tmp/
+credentials/
+
+# CSV files (may contain sensitive data)
+*.csv
+!requirements.txt

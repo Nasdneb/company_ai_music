@@ -1,15 +1,17 @@
 from mailjet_rest import Client
 import boto3
 import urllib.parse
+import os
 
 # Mailjet-API-Schlüssel und Secret aus Umgebungsvariablen
-api_key = "REMOVED_MAILJET_API_KEY"
-api_secret = "REMOVED_MAILJET_API_SECRET"
+api_key = os.getenv("MAILJET_API_KEY", "")
+api_secret = os.getenv("MAILJET_API_SECRET", "")
 
 
-beatwizard_id = "ede2daa1f2ac345435fe0f565c95af754"
-ben_id = "Jflsdlfjsd89u98sdfdsf980334lkjljf34j"
-gus_id = "sjflsdjfklds8979sdf7798sdf798ds7f"
+# Company IDs - Replace with your own IDs
+beatwizard_id = os.getenv("BEATWIZARD_ID", "")
+ben_id = os.getenv("BEN_ID", "")
+gus_id = os.getenv("GUS_ID", "")
 
 dynamodb = boto3.resource("dynamodb", region_name="eu-north-1")
 mailjet = Client(auth=(api_key, api_secret), version="v3.1")
@@ -53,8 +55,12 @@ def send_offer_email(to_email, variables):
 
 
 # Beispielaufruf
-ids = [beatwizard_id]
-for id in ids:
+company_ids = [
+    "6a9c26e42ca9612fa2499a27d993eb7b",
+    "1d0ba993a414235b2d1ad0787467b1b0",
+    "626b6a8a02a66bbcff4b6deedf515b26",
+]
+for id in company_ids:
     email, variables = get_variables_from_dynamodb(id)
     print(f"variables: {variables}")
     print(f"email: {email}")
