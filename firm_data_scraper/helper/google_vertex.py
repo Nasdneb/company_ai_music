@@ -30,7 +30,8 @@ REGIONS = [
 
 def init_vertex_ai_for_region(region):
     """Initialisiert Vertex AI für eine bestimmte Region."""
-    vertexai.init(project="resounding-key-440715-b6", location=region)
+    project_id = os.getenv("GOOGLE_CLOUD_PROJECT_ID", "resounding-key-440715-b6")
+    vertexai.init(project=project_id, location=region)
 
 
 # System-Prompt definieren
@@ -143,7 +144,8 @@ Halte dich bitte an das folgende Format und die Struktur:
 gib nur den songtext aus
 """
     region = random.choice(REGIONS)
-    client = AnthropicVertex(region=region, project_id="resounding-key-440715-b6")
+    project_id = os.getenv("GOOGLE_CLOUD_PROJECT_ID", "resounding-key-440715-b6")
+    client = AnthropicVertex(region=region, project_id=project_id)
 
     message = client.messages.create(
         max_tokens=1024,

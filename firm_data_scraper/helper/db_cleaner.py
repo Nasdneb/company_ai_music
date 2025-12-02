@@ -459,18 +459,10 @@ def remove_attributes(attributes_to_delete):
     print(f"finished removing attributes {attributes_to_delete}")
 
 
-def main():
+def get_ready_items(last_key, limit, name):
 
-    # ids = [
-    #     "ede2daa1f2ac345435fe0f565c95af754",
-    #     "sjflsdjfklds8979sdf7798sdf798ds7f",
-    #     "Jflsdlfjsd89u98sdfdsf980334lkjljf34j",
-    # ]
-    # items = db_helper.get_items_by_company_ids(ids)
-    # write_to_csv("custom_items", result)
-
-    items = db_helper.fetch_all_items(limit=40000)
-    first_40k_items = [
+    items = db_helper.fetch_all_items(limit, last_key)
+    filtered = [
         item
         for item in items
         if item.get("song1_id")
@@ -480,17 +472,13 @@ def main():
         and item.get("piapi_task_id")
     ]
 
-    # filtered_items = [
-    #     item
-    #     for item in missing
-    #     if item.get("song1_id")
-    #     and item["song1_id"] != "missing"
-    #     and item["song_excerpt_url"] == "missing"
-    #     #   and item.get("piapi_task_id")
-    # ]
-    for item in first_40k_items:
-        item["company_title"] = quote(item["company_title"], safe="")
+    print(f"got {len(filtered)} valid items")
 
+    make_csv_for_mailjet(filtered, name)
+    return filtered[-1].get("company_id")
+
+
+def make_csv_for_mailjet(list, name):
     fields_to_write = [
         "company_id",
         "company_title",
@@ -499,7 +487,21 @@ def main():
         "song_excerpt_url",
     ]
 
-    write_to_csv("first_40", first_40k_items, fields_to_write)
+    for item in list:
+        item["company_title"] = quote(item["company_title"], safe="")
+
+    write_to_csv(name, list, fields_to_write)
+
+
+def main():
+    company_ids = [
+        "6a9c26e42ca9612fa2499a27d993eb7b",
+        "1d0ba993a414235b2d1ad0787467b1b0",
+        "626b6a8a02a66bbcff4b6deedf515b26",
+    ]
+    items = db_helper.get_items_by_company_ids(company_ids)
+    make_csv_for_mailjet(items, "updated_list")
+    return
 
 
 def delete_songs_produced_after():
@@ -570,8 +572,9 @@ def clean_wrong_songtext():
             if piapi_task_id:
                 # Anfrage an die PiAPI mit x-api-key Header
                 api_url = f"https://api.piapi.ai/api/suno/v1/lyrics/{piapi_task_id}"
+                piapi_key = os.getenv("PIAPI_KEY", "")
                 headers = {
-                    "x-api-key": "REMOVED_PIAPI_KEY"
+                    "x-api-key": piapi_key
                 }
                 api_response = requests.get(api_url, headers=headers)
 
