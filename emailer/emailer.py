@@ -90,12 +90,8 @@ if __name__ == "__main__":
     # SMTP-Konfiguration
     smtp_server = "smtp.eu.mailgun.org"  # Mailgun SMTP-Server
     smtp_port = 587  # Port für TLS (auch 25 oder 465 für SSL möglich)
-    smtp_user = (
-        "postmaster@mail.beatwizard.de"  # Dein SMTP-Benutzername (Mailgun Postmaster)
-    )
-    smtp_password = (
-        "REMOVED_SMTP_PASSWORD"  # Dein SMTP-Passwort
-    )
+    smtp_user = os.getenv("SMTP_USER", "postmaster@mail.beatwizard.de")
+    smtp_password = os.getenv("SMTP_PASSWORD", "")  # SMTP-Passwort aus Umgebungsvariable
 
     # E-Mail-Parameter
     from_email = "info@beatwizard.de"  # Absenderadresse geändert zu info@beatwizard.de
